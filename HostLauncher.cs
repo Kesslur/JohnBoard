@@ -18,6 +18,28 @@ class JohnBoardHost : ServiceBase {
  static readonly string Token=Path.Combine(Root,"bot.dpapi");
  static readonly string StatusFile=Path.Combine(Data,"status.txt");
  static readonly string Legacy=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),NameId);
+ static readonly string Store=Path.Combine(Data,"updates");
+ static readonly string Restart=Path.Combine(Data,"update.ready");
+ static readonly string UpdateStatus=Path.Combine(Data,"updates.txt");
+ static readonly string RunningFolder=Path.GetDirectoryName(typeof(JohnBoardHost).Assembly.Location);
+ string WorkerFolder(){return Updates.Latest(Store,true)??RunningFolder;}
+ void WatchUpdates(){
+  while(!stopping.WaitOne(30000)){
+   string message;
+   try{
+    var folder=WorkerFolder();
+    var version=System.Reflection.AssemblyName.GetAssemblyName(Path.Combine(folder,"JohnBoardHost.exe")).Version;
+    string next=Updates.Check(folder,Store,true,version);
+    if(next!=null&&!stopping.WaitOne(0)){
+     File.WriteAllText(Restart,Path.GetFileName(next));
+     message="Update ready. Waiting for idle voice channels.";
+    }else message="Checked for updates";
+   }catch(FileNotFoundException){message="Waiting for public releases";}
+   catch{message="Update check failed. Will retry automatically.";}
+   try{File.WriteAllText(UpdateStatus,DateTime.Now.ToString("g")+"  "+message);}catch{}
+   if(stopping.WaitOne(21570000))return;
+  }
+ }
  readonly object gate=new object();
  readonly ManualResetEvent stopping=new ManualResetEvent(false);
  Process worker;
@@ -34,7 +56,8 @@ class JohnBoardHost : ServiceBase {
   psi.UseShellExecute=false;psi.CreateNoWindow=true;
   psi.RedirectStandardInput=true;psi.RedirectStandardOutput=true;psi.RedirectStandardError=true;
   psi.EnvironmentVariables.Remove("NODE_OPTIONS");psi.EnvironmentVariables.Remove("NODE_PATH");
-  psi.EnvironmentVariables["JB_HOST_DATA"]=Path.Combine(root,"state");
+  psi.EnvironmentVariables["JB_HOST_DATA"]=script=="host.js"?Data:Path.Combine(root,"state");
+  psi.EnvironmentVariables["JB_OPERATOR_KEY"]=Path.Combine(Root,"operator.key");
   var p=Process.Start(psi);
   try{
    p.BeginErrorReadLine();
@@ -43,17 +66,19 @@ class JohnBoardHost : ServiceBase {
   }catch{if(!p.HasExited)p.Kill();p.Dispose();throw;}
  }
  void Loop(){
-  int delay=10;
+  int delay=10,failures=0;
   while(!stopping.WaitOne(0)){
+   string folder=WorkerFolder();
+   bool online=false;
    try{
     Status("Connecting to Discord");
     lock(gate){
      if(stopping.WaitOne(0))return;
-     worker=StartWorker(Root,ReadToken(),"host.js");
+     worker=StartWorker(folder,ReadToken(),"host.js");
     }
     string line;
     while((line=worker.StandardOutput.ReadLine())!=null){
-     if(line.StartsWith("JohnBoard bot online")){Status("Online");delay=10;}
+     if(line.StartsWith("JohnBoard bot online")){try{if(!File.Exists(Restart)&&File.Exists(UpdateStatus)&&File.ReadAllText(UpdateStatus).Contains("Waiting for idle"))File.WriteAllText(UpdateStatus,"Update applied");}catch(IOException){}Status("Online  v"+System.Reflection.AssemblyName.GetAssemblyName(Path.Combine(folder,"JohnBoardHost.exe")).Version.ToString(3));delay=10;online=true;failures=0;}
     }
     worker.WaitForExit();
    }catch(Exception){ }
@@ -63,12 +88,19 @@ class JohnBoardHost : ServiceBase {
     }
    }
    if(stopping.WaitOne(0))break;
+   if(File.Exists(Restart)){
+    File.Delete(Restart);
+    if(WorkerFolder()!=folder)continue;
+   }
+   if(!online&&folder!=RunningFolder&&++failures>=3){
+    File.WriteAllText(Path.Combine(folder,"failed"),"Could not start");failures=0;continue;
+   }
    Status("Offline. Check the connection and app token. Retrying in "+delay+" seconds.");
    if(stopping.WaitOne(delay*1000))break;
    delay=Math.Min(delay*2,300);
   }
  }
- protected override void OnStart(string[] args){new Thread(Loop){IsBackground=true}.Start();}
+ protected override void OnStart(string[] args){new Thread(Loop){IsBackground=true}.Start();new Thread(WatchUpdates){IsBackground=true}.Start();}
  protected override void OnStop(){
   stopping.Set();
   lock(gate){if(worker!=null&&!worker.HasExited)worker.Kill();}
@@ -131,7 +163,7 @@ class JohnBoardHost : ServiceBase {
   else Sc("create "+NameId+" binPath= \"\\\""+exe+"\\\" --service\" start= demand obj= \"NT SERVICE\\"+NameId+"\" DisplayName= \"JohnBoard Voice Host\"");
   Secure(Root,false);Secure(Data,true);
   if(!String.Equals(Source.TrimEnd('\\'),Root,StringComparison.OrdinalIgnoreCase)){
-   foreach(string item in new[]{"node.exe","JohnBoardHost.exe","host.js","wire.js","storage.js","discord.json","NODE-LICENSE"})
+   foreach(string item in new[]{"node.exe","JohnBoardHost.exe","host.js","update.js","wire.js","storage.js","discord.json","NODE-LICENSE"})
     File.Copy(Path.Combine(Source,item),Path.Combine(Root,item),true);
    CopyTree(Path.Combine(Source,"node_modules"),Path.Combine(Root,"node_modules"));
    if(!key.StartsWith(Root+"\\",StringComparison.OrdinalIgnoreCase))File.Copy(key,Path.Combine(Root,"operator.key"),true);
@@ -158,7 +190,7 @@ class JohnBoardHost : ServiceBase {
   Action refresh=delegate{
    try{
     remove.Enabled=Exists();
-    status.Text=remove.Enabled?(new ServiceController(NameId).Status+"   "+(File.Exists(StatusFile)?File.ReadAllText(StatusFile):"")):"Service not installed";
+    status.Text=remove.Enabled?(new ServiceController(NameId).Status+"   "+(File.Exists(StatusFile)?File.ReadAllText(StatusFile):"")+(File.Exists(UpdateStatus)?"\n"+File.ReadAllText(UpdateStatus):"")):"Service not installed";
    }catch{status.Text="Checking service status...";}
   };
   timer.Tick+=delegate{refresh();};timer.Start();refresh();
@@ -175,7 +207,15 @@ class JohnBoardHost : ServiceBase {
   Application.Run(form);
  }
  [STAThread] static void Main(string[] args){
-  if(args.Length>0&&args[0]=="--service"){ServiceBase.Run(new JohnBoardHost());return;}
+  if(args.Length>0&&args[0]=="--service"){
+   var newer=Updates.Latest(Store,true);
+   if(newer!=null){
+    var assembly=System.Reflection.Assembly.LoadFile(Path.Combine(newer,"JohnBoardHost.exe"));
+    assembly.EntryPoint.Invoke(null,new object[]{new string[]{"--service-updated"}});
+   }else ServiceBase.Run(new JohnBoardHost());
+   return;
+  }
+  if(args.Length>0&&args[0]=="--service-updated"){ServiceBase.Run(new JohnBoardHost());return;}
   #if TEST
   if(args.Length>0&&args[0]=="--test-worker"){
    using(var p=StartWorker(Source,"fixture","worker-test.js")){

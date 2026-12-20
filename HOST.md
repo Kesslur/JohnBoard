@@ -17,3 +17,7 @@ The host checks device approvals and Discord voice membership. Approvals last 30
 ## Building
 
 Use build-host.ps1 on Windows x64 with the bundled Node runtime beside it. For the paired host run python host-pack.py with the original private ZIP present. It preserves the key, verifies it against discord.json, and creates both the private and keyless host ZIPs. Never commit or upload the private ZIP.
+
+## Service updates
+
+Start with version 1.1.0 or newer. For an older installation, run the new installer once and choose Install or update and start. Leave the bot token blank to reuse the saved one. The keyless release preserves your installed operator.key, token and state. The installed Windows service checks the public GitHub release feed at startup and every six hours. Downloads are verified before staging in state\updates. The worker changes when idle, followed by the service wrapper on the next service start. While the repo is private, the service keeps the installed build.

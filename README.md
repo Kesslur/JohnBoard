@@ -36,3 +36,15 @@ No dedicated host or cloud storage account is needed. Public Hyperswarm discover
 Launch JohnBoard.exe once from its permanent folder. Windows sign-in starts it quietly by default for that user. Right-click the JohnBoard tray icon to toggle Start with Windows or choose Quit JohnBoard. Minimize and Close both hide the window. Click the tray icon or launch the EXE again to reopen it.
 
 At sign-in, a valid profile with joined boards resumes peer sync. The desktop viewer loads only when opened. While minimized, active Listen together sessions continue playing and shared boards stay connected. Idle windows request suspension and stop refreshing. An expired session may require signing in again.
+
+## Automatic updates
+
+Starting with 1.1.0, both apps check the latest stable GitHub release from Kesslur/JohnBoard 30 seconds after startup and every six hours. The feed is anonymous. While the repository is private or offline, the installed version keeps running. There is no GitHub token to configure.
+
+A verified desktop package launches from %LOCALAPPDATA%\JohnBoard\updates on the next start. Use the tray menu to check manually or restart into a ready update. Keep the extracted starter folder. The host worker switches after the last voice connection leaves. Its service wrapper loads the new version on the next service start. The host setup window shows the service version and update status. Existing 1.0.0 installations need a one-time manual upgrade.
+
+### Publishing a release
+
+1. Increase the three-part version in package.json, package-lock.json and the assembly attributes in Updates.cs. Keep release-public.xml unchanged.
+2. Build both apps with build.ps1 and build-host.ps1. Run python host-pack.py followed by python pack.py and sign-release.ps1 on the signing PC. The non-exportable signing key belongs to the Windows account that created it. Losing the key requires a manual upgrade to establish a new signing key.
+3. Run test-updates.ps1. Create a draft GitHub release tagged vMAJOR.MINOR.PATCH with JohnBoard-Windows.zip, JohnBoard-Host-Windows.zip and both corresponding .zip.sig files. Verify all four assets and publish as the latest stable release. Never publish JohnBoard-Host-PRIVATE.zip.

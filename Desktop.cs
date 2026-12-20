@@ -12,12 +12,53 @@ class JohnBoard:Form {
  readonly string root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"JohnBoard");
  readonly NotifyIcon tray=new NotifyIcon();
  readonly ToolStripMenuItem startup=new ToolStripMenuItem("Start with Windows");
+ static readonly string Store=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"JohnBoard","updates");
+ readonly ToolStripMenuItem check=new ToolStripMenuItem("Check for updates");
+ readonly System.Windows.Forms.Timer schedule=new System.Windows.Forms.Timer();
+ bool checking;
+ async void CheckUpdates(bool manual){
+  if(checking||quitting)return;
+  checking=true;check.Enabled=false;check.Text="Checking for updates...";
+  string note=null;
+  try{
+   string readyPath=await System.Threading.Tasks.Task.Run(()=>Updates.Latest(Store,false)??Updates.Check(AppDomain.CurrentDomain.BaseDirectory,Store,false,Updates.Current));
+   if(quitting)return;
+   if(readyPath!=null){
+    check.Text="Restart to update";
+    note="A verified update will launch next time you open JohnBoard.";
+    if(manual&&MessageBox.Show("Restart JohnBoard now to apply the verified update?","JohnBoard",MessageBoxButtons.YesNo)==DialogResult.Yes){
+     var start=new ProcessStartInfo(Path.Combine(readyPath,"JohnBoard.exe"),"--after-update "+Process.GetCurrentProcess().Id);
+     start.UseShellExecute=false;
+     Process.Start(start);Quit();return;
+    }
+   }else if(manual)note="You have the latest version.";
+  }catch(FileNotFoundException){if(manual)note="No public release is available yet.";}
+  catch(Exception){if(manual)note="Could not verify an update. The installed version is unchanged.";}
+  finally{
+   checking=false;
+   if(!quitting){
+    if(check.Text!="Restart to update")check.Text="Check for updates";
+    check.Enabled=true;
+    if(note!=null)tray.ShowBalloonTip(4500,"JohnBoard "+Updates.VersionText,note,ToolTipIcon.Info);
+   }
+  }
+ }
  Process server;
  WebView2 web;
  bool quitting,loading,ready,background;
  FormWindowState previous=FormWindowState.Normal;
  [STAThread] static void Main(string[] args){
   Directory.SetCurrentDirectory(AppDomain.CurrentDomain.BaseDirectory);
+  if(args.Length==2&&args[0]=="--after-update"){
+   try{Process.GetProcessById(int.Parse(args[1])).WaitForExit(15000);}catch(ArgumentException){}
+  }
+  try{
+   string next=Updates.Latest(Store,false);
+   if(next!=null){
+    Process.Start(new ProcessStartInfo(Path.Combine(next,"JohnBoard.exe"),Array.IndexOf(args,"--background")>=0?"--background":""){UseShellExecute=false});
+    return;
+   }
+  }catch{}
   bool fresh,quiet=Array.IndexOf(args,"--background")>=0;
   using(var signal=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\JohnBoard.Open",out fresh)){
    if(!fresh){if(!quiet)signal.Set();return;}
@@ -42,6 +83,12 @@ class JohnBoard:Form {
   menu.Items.Add("Open JohnBoard",null,delegate{RestoreWindow();});
   startup.Click+=delegate{SetStartup(!startup.Checked);};
   menu.Items.Add(startup);
+  menu.Items.Add("JohnBoard "+Updates.VersionText).Enabled=false;
+  check.Click+=delegate{CheckUpdates(true);};
+  menu.Items.Add(check);
+  schedule.Interval=30000;
+  schedule.Tick+=delegate{schedule.Interval=21600000;CheckUpdates(false);};
+  schedule.Start();
   menu.Items.Add("Quit JohnBoard",null,delegate{Quit();});
   tray.Text="JohnBoard";tray.Icon=System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath);
   tray.ContextMenuStrip=menu;
@@ -81,7 +128,7 @@ class JohnBoard:Form {
  }
  void Quit(){
   if(quitting)return;
-  quitting=true;tray.Visible=false;tray.Dispose();
+  quitting=true;schedule.Dispose();tray.Visible=false;tray.Dispose();
   if(web!=null)web.Dispose();
   if(server!=null&&!server.HasExited)server.Kill();
   Application.ExitThread();

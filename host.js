@@ -73,7 +73,7 @@ function playback(bot,voice=V){
   if((v.id===a.uid&&!channels(a.uid).includes(a.c))||
      (v.id===bot.user.id&&(v.serverMute||v.channelId!==a.c.id)))end(a)
  })
- return async(uid,m,session)=>{
+ const handle=async(uid,m,session)=>{
   if(!bot.isReady())return {error:'offline'}
   if(m.op==='connect')return {channels:channels(uid).map(c=>({id:c.id,name:c.guild.name+' / '+c.name}))}
   const level=Math.max(0,Math.min(1,Number(m.volume)||0))
@@ -119,9 +119,11 @@ function playback(bot,voice=V){
    return {}
   }catch{if(a.request===request)end(a);return {error:'failed'}}
  }
+ handle.idle=()=>active.size===0
+ return handle
 }
 async function main(){
- const pair=DHT.keyPair(fs.readFileSync('operator.key'))
+ const pair=DHT.keyPair(fs.readFileSync(process.env.JB_OPERATOR_KEY||'operator.key'))
  if(pair.publicKey.toString('hex')!==config.voiceKey)throw Error()
  const bot=new D.Client({intents:[D.GatewayIntentBits.Guilds,D.GatewayIntentBits.GuildVoiceStates,D.GatewayIntentBits.DirectMessages]})
  bot.on('error',()=>console.error('Discord gateway connection interrupted.'))
@@ -130,7 +132,12 @@ async function main(){
  await Promise.all([ready,bot.login(token)])
  if(bot.user.id!==config.clientId)throw Error()
  const db=new (require('node:sqlite').DatabaseSync)(require('path').join(process.env.JB_HOST_DATA||require('path').join(process.env.LOCALAPPDATA,'JohnBoardHost'),'devices.db'))
- await serve(new DHT(),pair,pairing(bot,db),playback(bot))
+ const handler=playback(bot)
+ await serve(new DHT(),pair,pairing(bot,db),handler)
+ if(process.env.JB_HOST_DATA){
+  const marker=require('path').join(process.env.JB_HOST_DATA,'update.ready')
+  setInterval(()=>{if(handler.idle()&&fs.existsSync(marker))process.exit(0)},10000).unref()
+ }
  console.log('JohnBoard bot online')
 }
 if(require.main===module)main().catch(()=>{console.error('Unable to start. Check the JohnBoard bot token, matching host key, Discord access and network.');process.exit(1)})

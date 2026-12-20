@@ -1,0 +1,28 @@
+using System;
+using System.IO;
+class UpdateTests {
+ static void Reject(Action action){
+  try{action();}catch(InvalidDataException){return;}
+  throw new Exception("Unsafe package accepted");
+ }
+ static void Main(){
+  foreach(bool host in new[]{false,true}){
+   string zip=Updates.Asset(host);
+   string ticket=File.ReadAllText(zip+".sig");
+   Version latest=Updates.Verify(ticket,host,zip);
+   Reject(()=>Updates.Verify(ticket,!host,zip));
+   Reject(()=>Updates.Verify("9.9.9"+ticket.Substring(ticket.IndexOf('|')),host,zip));
+   Reject(()=>Updates.Verify(ticket,host,Updates.Asset(!host)));
+   string dir=Path.Combine(Path.GetTempPath(),"jb-"+Guid.NewGuid().ToString("N").Substring(0,8));
+   try{
+    if(Updates.Stage(dir,host,ticket,zip,latest)!=null)throw new Exception("Downgrade");
+    string staged=Updates.Stage(dir,host,ticket,zip,Updates.Current);
+    if(staged==null||Updates.Latest(dir,host)!=staged)throw new Exception("Activation failed");
+    if(File.Exists(Path.Combine(staged,"operator.key")))throw new Exception("Private key in release");
+    File.WriteAllText(Path.Combine(staged,"failed"),"test");
+    if(Updates.Latest(dir,host)!=null)throw new Exception("Failed build selected");
+    Console.WriteLine("Verified and staged "+zip+" "+latest);
+   }finally{if(Directory.Exists(dir))Directory.Delete(dir,true);}
+  }
+ }
+}
