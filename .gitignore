@@ -1,0 +1,16 @@
+node_modules/
+package/
+npm.tgz
+.env
+library.db*
+*.exe
+*.zip
+
+*.dpapi
+*.key
+*.db*
+*.tmp
+*.dll
+*.png
+.env.*
+state/

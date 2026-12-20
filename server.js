@@ -1,0 +1,217 @@
+const express=require('express'),app=express(),{DatabaseSync}=require('node:sqlite'),{randomUUID:id}=require('crypto'),fs=require('fs')
+const {CLIENT_ID=require("./discord.json").clientId,BASE_URL='http://localhost:3847',PORT=3847,HOST='127.0.0.1'}=process.env
+const service=false
+if(HOST!=='127.0.0.1')throw Error('Local mode requires loopback')
+const secure=BASE_URL.startsWith('https:'),auth=!!CLIENT_ID,redirect=BASE_URL+'/callback'
+const db=new DatabaseSync(process.env.DB||'library.db')
+db.exec(`pragma journal_mode=WAL;
+create table if not exists sounds(owner text,id text,name text,tags text,icon text,color integer,duration real,wave text,fav integer default 0,recent integer default 0,pcm blob,primary key(owner,id));
+create table if not exists sessions(key text primary key,owner text,name text,expires integer);
+delete from sessions where expires<unixepoch();`)
+const q=s=>db.prepare(s),seeds=require('./starter.json')
+const storage=require('./storage'),library=storage.library(db,service)
+function session(res,owner,name,seconds=2592000){
+ const key=id()
+ q('insert into sessions values(?,?,?,unixepoch()+?)').run(key,owner,name,seconds)
+ res.cookie('sid',key,{httpOnly:true,secure,sameSite:'lax',maxAge:seconds*1000})
+ return key
+}
+app.use((req,res,next)=>{
+ if(!['localhost:'+PORT,'127.0.0.1:'+PORT].includes(req.headers.host))return res.sendStatus(403)
+ if(req.method!=='GET'&&req.headers.origin!==BASE_URL)return res.sendStatus(403)
+ res.set('X-Content-Type-Options','nosniff').set('Referrer-Policy','no-referrer').set('X-Frame-Options','DENY')
+ req.key=req.headers.cookie?.match(/(?:^|; )sid=([\w-]+)/)?.[1]||''
+ req.user=q('select * from sessions where key=? and expires>unixepoch()').get(req.key)
+ next()
+})
+q('create table if not exists initialized(owner text primary key)').run()
+function seed(owner){
+ if(q('select 1 from initialized where owner=?').get(owner))return
+ db.exec('begin immediate')
+ try{
+  if(!q('select 1 from sounds where owner=?').get(owner))for(const a of seeds)insert(owner,a,fs.readFileSync('starter/'+a.file))
+  q('insert into initialized values(?)').run(owner)
+  db.exec('commit')
+ }catch(e){db.exec('rollback');throw e}
+}
+app.use(express.static('public'))
+app.get('/icons.js',(r,s)=>s.sendFile(require.resolve('lucide').replace(/cjs.*$/,'umd/lucide.min.js')))
+const pending=new Map()
+function begin(r,s,desktop){
+ if(desktop&&(!r.user||secure))return s.sendStatus(403)
+ if(!auth)return s.sendStatus(503)
+ const state=id(),crypto=require('node:crypto')
+ const verifier=crypto.randomBytes(32).toString('base64url')
+ const code_challenge=crypto.createHash('sha256').update(verifier).digest('base64url')
+ const url='https://discord.com/oauth2/authorize?'+new URLSearchParams({client_id:CLIENT_ID,response_type:'code',scope:'identify',redirect_uri:redirect,state,code_challenge,code_challenge_method:"S256"})
+ if(desktop){
+  const flow={key:r.key,verifier}
+  pending.set(state,flow)
+  setTimeout(()=>pending.delete(state),300000).unref()
+  return s.json({url,state})
+ }
+ s.cookie('pkce',verifier,{httpOnly:true,secure,sameSite:'lax',maxAge:300000})
+ s.cookie('state',state,{httpOnly:true,secure,sameSite:'lax',maxAge:300000})
+ s.redirect(url)
+}
+app.get('/login',(r,s)=>begin(r,s,false))
+app.post('/desktop/login',(r,s)=>begin(r,s,true))
+app.post('/desktop/claim/:state',(r,s)=>{
+ const flow=pending.get(r.params.state)
+ if(!flow||!r.user||flow.key!==r.key)return s.sendStatus(403)
+ if(!flow.user&&!flow.error)return s.sendStatus(202)
+ pending.delete(r.params.state)
+ if(flow.error)return s.sendStatus(401)
+ signIn(r,s,flow.user)
+ s.sendStatus(200)
+})
+app.get('/callback',async(r,s)=>{
+ const {code,state}=r.query
+ const flow=pending.get(state)
+ if(flow?.used)return s.sendStatus(410)
+ if(flow)flow.used=true
+ function fail(reason){
+  if(!flow)return s.redirect('/?login='+reason)
+  flow.error=true
+  return s.send('Discord link unsuccessful. Return to JohnBoard to try again.')
+ }
+ const code_verifier=flow?.verifier||r.headers.cookie?.match(/(?:^|; )pkce=([A-Za-z0-9_-]{43})(?:;|$)/)?.[1]
+ s.set('Cache-Control','no-store')
+ if(!auth||!code_verifier||typeof state!=='string'||(!flow&&!r.headers.cookie?.split('; ').includes('state='+state)))return s.redirect('/?login=expired')
+ s.clearCookie('state').clearCookie('pkce')
+ if(typeof code!=='string')return fail('cancelled')
+ let user
+ try{
+ const token=await fetch('https://discord.com/api/oauth2/token',{signal:AbortSignal.timeout(12000),method:'POST',body:new URLSearchParams({client_id:CLIENT_ID,code_verifier,grant_type:'authorization_code',code,redirect_uri:redirect})}).then(x=>x.json())
+ if(!token.access_token)return fail('failed')
+ user=await fetch('https://discord.com/api/users/@me',{signal:AbortSignal.timeout(12000),headers:{Authorization:'Bearer '+token.access_token}}).then(x=>x.json())
+ if(!user.id)return fail('failed')
+ }catch{return fail('failed')}
+ if(flow){
+  flow.user=user
+  return s.send('<body style="background:#191921;color:white;font:18px system-ui;text-align:center;padding:15vh"><h1>Discord authorized</h1>Return to JohnBoard. You can close this tab.</body>')
+ }
+ signIn(r,s,user)
+ s.redirect('/')
+})
+function signIn(r,s,user){
+ voice.close()
+ if(r.user)peers.close(r.user.owner)
+ if(r.user?.owner.startsWith('guest-')&&!q('select 1 from sounds where owner=?').get(user.id)){
+ q('update or ignore jb_rooms set owner=? where owner=?').run(user.id,r.user.owner)
+ q('update sounds set owner=? where owner=?').run(user.id,r.user.owner)
+ q('delete from sessions where key=?').run(r.key)
+ }
+ else if(r.user?.owner.startsWith('guest-'))s.cookie('guest',r.key,{httpOnly:true,sameSite:'lax',maxAge:34560000000})
+ const key=session(s,user.id,user.global_name||user.username)
+
+}
+app.post('/logout',(r,s)=>{voice.close();if(desktop&&lastKey===r.key)remember('');if(r.user)peers.close(r.user.owner);q('delete from sessions where key=?').run(r.key);const guestKey=r.headers.cookie?.match(/(?:^|; )guest=([\w-]+)/)?.[1]
+ if(guestKey&&q("select 1 from sessions where key=? and owner like 'guest-%'").get(guestKey))s.cookie('sid',guestKey,{httpOnly:true,sameSite:'lax',maxAge:34560000000})
+ else s.clearCookie('sid')
+ s.clearCookie('guest').sendStatus(200)})
+app.use('/api',(r,s,next)=>{
+ s.set('Cache-Control','no-store')
+ if(!r.user){
+ if(secure)return s.status(401).send('Login required')
+ if(r.path!='/list')return s.sendStatus(401)
+ r.user={owner:'guest-'+id(),name:'Local guest'}
+ r.key=session(s,r.user.owner,r.user.name,34560000)
+ for(const a of seeds)insert(r.user.owner,a,fs.readFileSync('starter/'+a.file))
+ }
+ r.uid=r.user.owner
+ if(desktop&&((r.path==='/list'&&seenKey!==r.key)||r.path==='/rooms'||r.path==='/leave')){
+  s.once('finish',()=>{if(s.statusCode<300)remember(r.key)})
+ }
+ if(r.method!=='GET'&&r.headers['x-library']!==r.uid)return s.sendStatus(409)
+ next()
+})
+const voice=require('./voice').install({app,db,q,get})
+const peers=require('./peers').install({app,db,q,library,voice})
+// Only resume a live desktop session. The marker contains no credentials.
+const desktop=process.env.JB_DESKTOP==='1'
+const marker=require('path').join(require('path').dirname(process.env.DB||'library.db'),'sync.active')
+db.exec('create table if not exists jb_background(slot integer primary key,session text)')
+let seenKey=null,lastKey=''
+function remember(key){
+ if(!desktop)return
+ seenKey=key
+ const user=q('select owner from sessions where key=? and expires>unixepoch()').get(key)
+ const keep=user&&q('select 1 from jb_rooms where owner=? limit 1').get(user.owner)
+ if(!keep){
+  q('delete from jb_background').run()
+  lastKey=''
+  try{fs.unlinkSync(marker)}catch{}
+  return
+ }
+ q('insert or replace into jb_background values(1,?)').run(key)
+ lastKey=key
+ try{fs.writeFileSync(marker,'sync')}catch{}
+}
+function resumeBoards(){
+ if(!desktop)return
+ const user=q('select owner,key from sessions join jb_background on sessions.key=jb_background.session where expires>unixepoch()').get()
+ if(user){lastKey=user.key;peers.boards(user.owner)}
+ else remember('')
+}
+function insert(owner,a,pcm,author=owner){
+ if(!pcm.length||pcm.length%2||pcm.length>1440000)throw Error('Invalid length')
+ let wave=[]
+ for(let i=0;i<48;i++){
+ let peak=0
+ for(let j=2*Math.floor(i*pcm.length/96);j<2*Math.floor((i+1)*pcm.length/96);j+=2)peak=Math.max(peak,Math.abs(pcm.readInt16LE(j)))
+ wave.push(peak)}
+ const max=Math.max(1,...wave)
+ library.store(pcm,digest=>q('insert into sounds(owner,id,name,tags,icon,color,duration,wave,digest,author) values(?,?,?,?,?,?,?,?,?,?)').run(owner,id(),a.name,a.tags,a.icon,a.color,pcm.length/48000,JSON.stringify(wave.map(v=>Math.round(100*v/max))),digest,author))
+}
+app.get('/api/list',(r,s)=>{
+ const items=q(`select a.id,name,tags,icon,color,duration,wave,
+ coalesce(p.fav,a.fav) fav,coalesce(p.recent,a.recent) recent,
+ case when a.owner=? or a.author=? or ? then 1 else 0 end editable
+ from sounds a left join prefs p on p.clip=a.id and p.person=? where a.owner=? order by a.rowid desc`).all(r.uid,r.uid,+!!r.admin,r.uid,r.board)
+ s.json({owner:r.uid,board:r.board,boards:peers.boards(r.uid),name:r.user.name,auth,items})
+})
+function get(r){
+ const a=q('select a.pcm,b.packets from sounds a left join audio b on a.digest=b.hash where owner=? and id=?').get(r.board,r.params.id)
+ if(a&&!a.pcm)a.pcm=storage.decode(a.packets)
+ return a
+}
+app.get('/api/audio/:id',(r,s)=>{
+ const a=get(r)
+ if(!a)return s.sendStatus(404)
+ s.send(Buffer.from(a.pcm))
+})
+app.use(express.json())
+app.post('/api/add',express.raw({limit:1440000}),(r,s)=>{
+ if(!Buffer.isBuffer(r.body)||!r.body.length||r.body.length%2)return s.sendStatus(400)
+ if(!library.space().ok)return s.status(507).send('Storage reserve reached. Uploads paused.')
+ if(q('select count(*) n from sounds where owner=?').get(r.board).n>=1000)return s.status(409).send('Library full')
+ insert(r.board,{name:String(r.query.name||'Clip').slice(0,60),tags:String(r.query.tags||'').slice(0,200),icon:'music',color:Math.floor(Math.random()*6)},r.body,r.uid)
+ s.sendStatus(201)
+})
+function editable(r){
+ return r.admin||r.board===r.uid||q('select 1 from sounds where owner=? and id=? and author=?').get(r.board,r.params.id,r.uid)
+}
+app.post('/api/update/:id',(r,s)=>{
+ const {name,tags,fav,recent}=r.body
+ if(!q('select 1 from sounds where owner=? and id=?').get(r.board,r.params.id))return s.sendStatus(404)
+ if(name!=null||tags!=null){
+  if(!editable(r))return s.sendStatus(403)
+  q('update sounds set name=coalesce(?,name),tags=coalesce(?,tags) where owner=? and id=?').run(name?.trim().slice(0,60)||null,tags?.slice(0,200)??null,r.board,r.params.id)
+ }
+ const star=fav==null?null:+!!fav,played=recent?Date.now():null
+ if(r.board===r.uid)q('update sounds set fav=coalesce(?,fav),recent=coalesce(?,recent) where owner=? and id=?').run(star,played,r.uid,r.params.id)
+ else if(star!=null||played)q('insert into prefs values(?,?,?,?) on conflict(person,clip) do update set fav=coalesce(excluded.fav,prefs.fav),recent=coalesce(excluded.recent,prefs.recent)').run(r.uid,r.params.id,star,played)
+ s.sendStatus(200)
+})
+app.delete('/api/remove/:id',(r,s)=>{
+ if(!editable(r))return s.sendStatus(403)
+ q('delete from sounds where owner=? and id=?').run(r.board,r.params.id)
+ s.sendStatus(200)
+})
+app.use((err,r,s,next)=>s.status(400).send(['Board full','Already on this board','Audio unavailable','Board history full'].includes(err.message)?err.message:'Request failed. Check the file or connection.'))
+app.listen(PORT,HOST,()=>{
+ resumeBoards()
+ console.log(BASE_URL)
+ if(process.argv.includes('--open')&&BASE_URL==='http://localhost:3847')require('child_process').spawn('explorer.exe',[BASE_URL],{windowsHide:true})
+})

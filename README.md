@@ -1,0 +1,38 @@
+# JohnBoard for Windows x64
+
+Extract the entire ZIP and launch JohnBoard.exe. Requires Microsoft Edge WebView2. Close any older Soundstack window first. The app uses localhost port 3847. Link Discord opens the browser for approval and returns control to the desktop app. You can also use a local guest profile.
+
+## Bot host
+
+See [Windows host setup](HOST.md) for the separate automatic background service. The client and host downloads are available under Releases. Only the operator needs the host package.
+
+## Play in Discord voice
+
+1. Link Discord, click Discord voice and Invite JohnBoard. A server manager approves View Channel, Connect and Speak once per server.
+2. Join a server voice channel. Choose Approve device and confirm the matching code in the bot's Discord DM. This approval lasts 30 days and can be revoked from the same message.
+3. Unmute and select your voice channel. Click a clip. Listeners only need Discord. Choose Local playback to return to headphones.
+
+The bot joins deafened. One channel per server at a time. The private host must be online. Voice mode sends your Discord user ID and chosen clip over an encrypted peer connection to the bot host. It can see your network address. Discord login tokens are never sent to the host.
+
+## Share sounds
+
+1. Open Boards and choose Create board. Send the private code only to trusted friends. Anyone with the code can join, download, redistribute and add sounds. Direct connections can reveal network addresses.
+2. Friends choose Boards and Join with code. Each new device needs the invite once, even with the same Discord account.
+3. Select the board in the sidebar and use Add sounds. To copy a personal clip, open its three-dot menu and select Share copy.
+4. Click Listen together once per board on each participating computer. Play commands go to connected listeners on that board inside JohnBoard. This does not play through Discord voice.
+
+## How synchronization works
+
+Every joined board connects while your profile is open, even when browsing the personal library. Audio is compressed to mono Opus and cached under %LOCALAPPDATA%\JohnBoard\library.db. Keep this file private. It includes invitations, editing keys and local sessions. Back it up with the app closed. Favorites and history stay local. Only the original device can edit or delete its uploads. Deletions propagate on reconnection and cannot revoke copies already saved elsewhere. Leaving removes your local board and editing key.
+
+Each board supports 1,000 clips up to 30 seconds each. Up to six boards and eight simultaneous peer connections per board. Avoid concurrent imports near the limit. If two offline members independently fill the board, they may need to remove clips to make room before reconnecting.
+
+No dedicated host or cloud storage account is needed. Public Hyperswarm discovery uses UDP. Firewalls or restrictive networks may prevent connections. To receive a clip, overlap online with someone who has it. Keep the first computer open until another member has synced. If every copy is lost, the invite cannot restore the audio.
+
+
+
+## Startup and tray
+
+Launch JohnBoard.exe once from its permanent folder. Windows sign-in starts it quietly by default for that user. Right-click the JohnBoard tray icon to toggle Start with Windows or choose Quit JohnBoard. Minimize and Close both hide the window. Click the tray icon or launch the EXE again to reopen it.
+
+At sign-in, a valid profile with joined boards resumes peer sync. The desktop viewer loads only when opened. While minimized, active Listen together sessions continue playing and shared boards stay connected. Idle windows request suspension and stop refreshing. An expired session may require signing in again.

@@ -1,0 +1,105 @@
+from playwright.sync_api import sync_playwright
+import subprocess,os,time,wave,io
+with sync_playwright() as pw:
+ p=subprocess.Popen(['.\\node.exe','-r',str(__import__('pathlib').Path(__file__).with_name('mock.cjs')),'server.js'],env=dict(os.environ,CLIENT_ID='fixture',DB=':memory:',PORT='3916',BASE_URL='http://127.0.0.1:3916'))
+ try:
+  time.sleep(5);print(p.poll())
+  b=pw.chromium.launch(channel="msedge")
+  page=b.new_page(viewport={'width':1350,'height':830})
+  page.on('pageerror',lambda e:print('error',e))
+  page.on('console',lambda m:print(m.text[:160]) if m.type=='error' else None)
+  page.set_default_timeout(5000)
+  page.goto('http://127.0.0.1:3916')
+  page.wait_for_selector('article')
+  page.screenshot(path='check.png')
+  assert page.locator('article').count()==18
+  page.click('.play')
+  page.wait_for_selector('.playing')
+  page.click('#stop')
+  page.click('[data-fav]')
+  page.click('[data-view="1"]')
+  assert page.locator('article').count()==1
+  page.click('#filter')
+  page.click('[data-index]')
+  page.click('#clear')
+  page.click('#submit')
+  page.click('#add')
+  buf=io.BytesIO()
+  with wave.open(buf,'wb') as w:
+   w.setparams((1,2,24000,0,'NONE','NONE'))
+   w.writeframes(open('starter/1.pcm','rb').read())
+  page.set_input_files('#files',dict(name='Test.wav',mimeType='audio/wav',buffer=buf.getvalue()))
+  page.fill('#tags','testing, example')
+  page.click('#submit')
+  page.wait_for_selector('article:has-text("Test")')
+  page.click('.more')
+  page.fill('#name','Edited')
+  page.click('#submit')
+  page.wait_for_selector('article:has-text("Edited")')
+  page.reload()
+  page.fill('#query','testing')
+  page.wait_for_selector('article:has-text("Edited")')
+  assert page.locator('article').count()==1
+  page.click('.more')
+  page.click('#remove')
+  page.click('#submit')
+  page.wait_for_selector('#empty')
+  page.evaluate("""async()=>{for(let i=0;i<982;i++)await api('add?name=clip'+i,new Int16Array(100));await reload()}""")
+  page.fill('#query','clip981')
+  page.wait_for_selector('article:has-text("clip981")')
+  assert page.evaluate('data.items.length')==1000
+  page.set_viewport_size(dict(width=390,height=844))
+  assert page.evaluate('document.documentElement.scrollWidth')<=390
+  def login(tab):
+   target=tab.request.get('http://127.0.0.1:3916/login',max_redirects=0).headers['location']
+   assert target.startswith('https://discord.com/oauth2/authorize?')
+   from urllib.parse import urlparse,parse_qs
+   params=parse_qs(urlparse(target).query)
+   state=params['state'][0]
+   import hashlib,base64
+   verifier=next(c['value'] for c in tab.context.cookies() if c['name']=='pkce')
+   assert params['code_challenge_method']==['S256']
+   assert params['code_challenge'][0]==base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip('=')
+   tab.goto('http://127.0.0.1:3916/callback?code=test&state='+state)
+   tab.wait_for_selector('article')
+  login(page)
+  page.route('**/api/voice/connect',lambda route:route.fulfill(json={'id':'1584252580127711346','channels':[],'offline':True}))
+  page.click('#voice')
+  page.wait_for_selector('a.invite')
+  assert page.locator('#botSecret').count()==0
+  assert 'client_id=1584252580127711346' in page.locator('a.invite').get_attribute('href')
+  page.click('#cancel')
+  page.route('**/api/voice/connect',lambda route:route.fulfill(json={'id':'123','name':'Test bot','channels':[{'name':'Studio','id':'88'}]}))
+  page.route('**/api/voice/play/*',lambda route:route.fulfill(status=200,body='OK'))
+  page.click('#voice')
+  page.click('[data-room]')
+  with page.expect_request('**/api/voice/play/*') as sent:
+   page.click('.play')
+  assert sent.value.post_data_json['channel']=='88'
+  page.click('#stop')
+  page.click('#output')
+  assert page.evaluate('data.items.length')==1000
+  other=b.new_page()
+  other.goto('http://127.0.0.1:3916')
+  other.wait_for_selector('article')
+  assert other.evaluate('data.items.length')==18
+  login(other)
+  assert other.evaluate('data.items.length')==1000
+  other.click('#account')
+  with other.expect_navigation():
+   other.click('#submit')
+  other.wait_for_selector('article')
+  assert other.evaluate('data.items.length')==18
+  base='http://127.0.0.1:3916'
+  def post(tab,path):return tab.request.post(base+path,headers={'Origin':base})
+  state=post(other,'/desktop/login').json()['state']
+  claim='/desktop/claim/'+state
+  assert post(other,claim).status==202
+  assert page.request.get(base+'/callback?code=fixture&state='+state).ok
+  assert post(page,claim).status==403
+  assert post(other,claim).status==200
+  assert post(other,claim).status==403
+  assert other.request.get(base+'/api/list').json()['owner']=='123456789'
+  print('passed')
+
+ finally:p.terminate();p.wait()

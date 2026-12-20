@@ -1,0 +1,26 @@
+from pathlib import Path
+import zipfile,tempfile,subprocess,os,urllib.request,json
+files='JohnBoard.exe Microsoft.Web.WebView2.Core.dll Microsoft.Web.WebView2.WinForms.dll WebView2Loader.dll WebView2-LICENSE.txt node.exe NODE-LICENSE server.js wire.js voice.js peers.js storage.js discord.json starter.json starter public node_modules package.json package-lock.json README.md'.split()
+out='JohnBoard-Windows.zip'
+with zipfile.ZipFile(out,'w',zipfile.ZIP_DEFLATED,compresslevel=4) as z:
+ for item in map(Path,files):
+  for f in ([item] if item.is_file() else item.rglob('*')):
+   if f.is_file():
+    assert not f.name.endswith(('.db','.pem','.key','.env','.db-wal','.db-shm'))
+    z.write(f,'JohnBoard/'+f.as_posix())
+with tempfile.TemporaryDirectory() as t,zipfile.ZipFile(out) as z:
+ assert z.testzip() is None
+ assert not any(n in z.namelist() for n in ['JohnBoard/operator.key','JohnBoard/host.js','JohnBoard/JohnBoardHost.exe'])
+ with zipfile.ZipFile('JohnBoard-Host-PRIVATE.zip') as private:
+  assert z.read('JohnBoard/discord.json')==private.read('JohnBoardHost/discord.json')
+ z.extractall(t)
+ root=Path(t)/'JohnBoard'
+ url='http://127.0.0.1:3918'
+ p=subprocess.Popen([str(root/'node.exe'),'server.js'],cwd=root,stdout=subprocess.PIPE,env=dict(os.environ,PORT='3918',BASE_URL=url,DB=':memory:'))
+ try:
+  assert p.stdout.readline().decode().strip()==url
+  assert len(json.load(urllib.request.urlopen(url+'/api/list'))['items'])==18
+  assert b'JohnBoard' in urllib.request.urlopen(url).read()
+  print('ZIP startup verified',Path(out).stat().st_size)
+ finally:p.terminate();p.wait()
+

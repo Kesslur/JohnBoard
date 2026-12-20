@@ -1,0 +1,19 @@
+# Private JohnBoard host for Windows x64
+
+Keep this entire ZIP private. The operator.key file identifies the host to all paired clients. Back up this ZIP securely. Anyone with the key could impersonate the host. Never send it to users.
+
+1. Extract the full ZIP on one trusted Windows machine. Allow outbound Discord traffic and UDP for HyperDHT. No public web server or Oracle account is required. Restrictive NAT may prevent connections.
+2. In the [Discord Developer Portal](https://discord.com/developers/applications/1584252580127711346/bot) use application 1584252580127711346. Check its display name, public bot setting and guild installation support. Keep the existing public desktop PKCE login and localhost callback. Allow bot installs with View Channel, Connect and Speak. No privileged intents are needed.
+3. For a first install use the private ZIP. The GitHub host build omits operator.key. For a fresh installation from GitHub, copy the matching operator.key from your private backup beside JohnBoardHost.exe. Updates reuse the previously installed key.
+4. Close the old console host first. Run JohnBoardHost.exe on the host PC and approve Windows elevation. Paste the bot token once or leave the field blank to reuse the saved token. Choose Install or update and start. Wait for Online, then close the setup window.
+5. Keep the machine powered on and awake. The JohnBoard Voice Host service starts at boot before sign-in. If Discord is unavailable, the worker retries with delays from 10 seconds up to five minutes. Test in a voice channel and restart the host machine when convenient to verify boot behavior.
+
+## Maintenance
+
+Reopen JohnBoardHost.exe to check status, replace the bot token or remove the service. Use Windows Services for manual stops and restarts. The service runs as NT SERVICE\JohnBoardHost. The restricted installation folder under Program Files stores the operator key and a machine-protected token. The state folder contains a timestamped status file and device approvals. Removing the service retains these files for reinstallation. The old console host's device approvals do not transfer. Users may need to approve again.
+
+The host checks device approvals and Discord voice membership. Approvals last 30 days. Selected clips play from memory. Initial limits are 64 control connections and 12 active voice servers. One channel per server at a time.
+
+## Building
+
+Use build-host.ps1 on Windows x64 with the bundled Node runtime beside it. For the paired host run python host-pack.py with the original private ZIP present. It preserves the key, verifies it against discord.json, and creates both the private and keyless host ZIPs. Never commit or upload the private ZIP.

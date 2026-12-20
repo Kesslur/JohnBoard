@@ -1,0 +1,294 @@
+const $=s=>document.querySelector(s),el=id=>$('#'+id),icon=n=>'<i data-lucide="'+n+'"></i>',esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;'),colors=['#ff8c99','#ffca72','#b499ff','#70cbff','#68e3be','#f596dc'],draw=()=>lucide.createIcons()
+const discord='<svg viewBox="0 0 24 20" fill="currentColor"><path fill-rule="evenodd" d="M4 2L9 0l1 2h4l1-2 5 2q4 6 4 14l-6 3-1.5-2.5 2.5-1.4Q12 18 5 15l2.5 1.5L6 19l-6-3Q0 8 4 2M6 10a2 2.4 0 1 0 4 0 2 2.4 0 1 0-4 0M14 10a2 2.4 0 1 0 4 0 2 2.4 0 1 0-4 0"/></svg>'
+let data,guest,view=0,selected=[],tags=[],current,ctx,source,gain,channel,timer,serial=0,notice,shown=[],limit=48,loading=false
+const dlg=$('dialog'),query=el('query'),volume=el('volume'),sort=el('sort'),grid=el('grid')
+el('logo').innerHTML=icon('audio-lines')
+function toast(msg){el('toast').textContent=msg;clearTimeout(notice);notice=setTimeout(()=>el('toast').textContent='',4500)}
+window.onunhandledrejection=e=>{if(dlg.open)el('error').textContent=e.reason.message;else toast(e.reason.message)}
+let guild=sessionStorage.getItem('serverBoard')||''
+el('board').onchange=async()=>{
+ await stop()
+ sessionStorage.setItem('serverBoard',el('board').value)
+ location.reload()
+}
+async function api(path,obj,method='POST'){
+ if(guild)path+=(path.includes('?')?'&':'?')+'guild='+encodeURIComponent(guild)
+ const raw=obj instanceof Int16Array
+ const r=await fetch('/api/'+path,obj===undefined?{}:{method,headers:{'X-Library':data.owner,'Content-Type':raw?'application/octet-stream':'application/json'},body:raw?obj:JSON.stringify(obj)})
+ if(guild&&r.status===403&&path.startsWith('list?')){sessionStorage.removeItem('serverBoard');location.reload();throw Error('Board unavailable')}
+ if(r.status===401){location.reload();throw Error('Session expired. Please link Discord again.')}
+ if(!r.ok)throw Error(await r.text())
+ return r
+}
+const split=t=>[...new Set(t.split(',').map(a=>a.trim().toLowerCase()).filter(Boolean))]
+const title=t=>t[0].toUpperCase()+t.slice(1)
+const views=['All sounds','Favorites','Recently played']
+async function reload(){
+ if(loading)return
+ loading=true
+ try{
+ const d=await (await api('list')).json()
+ if(data?.owner&&d.owner!==data.owner)return location.reload()
+ if(JSON.stringify(data)===JSON.stringify(d))return
+ data=d;scheduleRefresh();guest=d.owner.startsWith('guest-')
+ const picker=el('board')
+ picker.hidden=!d.boards.length
+ const room=d.boards.find(b=>b.id===guild)
+ el('peers').innerHTML=icon('users')+'<b>'+(room?(room.pending?'Syncing '+room.pending:room.online?room.online+' connected':room.issue?'Offline':'Waiting for peers'):'Boards')+'</b>'
+ picker.innerHTML='<option value="">Personal library</option>'+d.boards.map(g=>'<option value="'+esc(g.id)+'">'+esc(g.name)+'</option>').join('')
+ picker.value=guild
+ $('#hero small').textContent=(guild?picker.selectedOptions[0]?.textContent:'MY LIBRARY')+(d.offline?' · OFFLINE':'')
+ el('add').disabled=!!d.offline
+ if(d.offline)channel=null
+ el('account').innerHTML=discord+'<b>'+esc(guest?(d.auth?'Link Discord':'Local guest'):d.name)+'</b>'
+ render()
+ }finally{loading=false}
+}
+function render(){
+ const items=data.items,counts=new Map()
+ items.forEach(a=>split(a.tags).forEach(t=>counts.set(t,(counts.get(t)||0)+1)))
+ tags=[...counts.keys()].sort()
+ selected=selected.filter(t=>counts.has(t))
+ el('nav').innerHTML='<small>LIBRARY</small>'+views.map((v,i)=>'<button data-view="'+i+'" class="'+(i===view&&!selected.length?'active':'')+'">'+icon(['layout-grid','star','history'][i])+v+'<em>'+[items.length,items.filter(a=>a.fav).length,items.filter(a=>a.recent).length][i]+'</em></button>').join('')+'<small>TAGS</small>'+tags.map((t,i)=>'<button data-tag="'+i+'" class="'+(selected.includes(t)?'active':'')+'"><u style="background:'+colors[i%6]+'"></u><b>'+esc(title(t))+'</b><em>'+counts.get(t)+'</em></button>').join('')
+ el('usage').innerHTML='<span style="float:right">'+items.length+' / 1,000</span>Sound slots<progress max=1000 value='+items.length+'></progress>'
+ el('filter').innerHTML=icon('list-filter')+'Tags'+(selected.length?' ('+selected.length+')':'')
+ $('h1').textContent=selected.length?selected.map(title).join(' + '):views[view]
+ const words=query.value.toLowerCase().trim().split(/\s+/)
+ shown=items.filter(a=>(!view||(view===1?a.fav:a.recent))&&selected.every(t=>split(a.tags).includes(t))&&words.every(w=>(a.name+' '+a.tags).toLowerCase().includes(w)))
+ const order=sort.selectedIndex|| (view===2?3:0)
+ if(order)shown.sort((a,b)=>order===1?a.name.localeCompare(b.name):order===2?a.duration-b.duration:b.recent-a.recent)
+ el('count').textContent=shown.length+' sound'+(shown.length===1?'':'s')+'  •  '+(selected.length||tags.length)+' tags'
+ limit=0;grid.innerHTML=shown.length?'':'<section id=empty><h2>No sounds here yet</h2>Try another search or add sounds to your library.</section>'
+ more();status()
+}
+function more(){
+ const part=shown.slice(limit,limit+48);limit+=part.length
+ grid.insertAdjacentHTML('beforeend',part.map(a=>{
+ const wave=JSON.parse(a.wave).map((v,i)=>{const h=3+Math.sqrt(v)*2.8;return 'M'+(i*4+2)+' '+(18-h/2)+'v'+h}).join('')
+ return '<article id="a'+a.id+'" style="--c:'+colors[a.color]+'"><div><span>'+icon(a.icon)+'</span><b title="'+esc(a.name)+'">'+esc(a.name)+'</b><button data-fav title="Toggle favorite" class="'+(a.fav?'fav':'')+'">'+icon('star')+'</button></div><div class=track><button class=play aria-label="Play '+esc(a.name)+'">'+icon(current===a.id?'square':'play')+'</button><svg viewBox="0 0 192 36" preserveAspectRatio="none"><path d="'+wave+'" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg><time>'+a.duration.toFixed(1)+'s</time></div><div>'+split(a.tags).slice(0,2).map(t=>'<button class=tag data-tag="'+tags.indexOf(t)+'">'+esc(title(t))+'</button>').join('')+'<button class=more title="Edit or delete">'+icon('ellipsis')+'</button></div></article>'
+ }).join(''))
+ draw()
+ if(limit<shown.length&&grid.getBoundingClientRect().bottom<innerHeight+200)requestAnimationFrame(more)
+}
+onscroll=()=>{if(limit<shown.length&&grid.getBoundingClientRect().bottom<innerHeight+300)more()}
+function status(){
+ const a=data.items.find(x=>x.id===current)
+ el('status').innerHTML='<span>'+icon(a?.icon||'audio-lines')+'</span><b>'+esc(a?.name||'Ready to play')+'</b>'
+ el('output').classList.toggle('live',!!channel)
+ el('output').setAttribute('aria-pressed',String(!!channel))
+ el('output').title=destination?'Switch to local playback':guild?'Toggle shared playback in JohnBoard for this board. Your microphone stays private.':'Open shared boards'
+ el('output').innerHTML=icon(channel?'radio':'headphones')+'<b>'+esc(channel?.name||(guild&&!destination?'Listen together':'Local playback'))+'</b>'
+ document.querySelectorAll('article.playing,#a'+(current||'none')).forEach(node=>{
+ const on=node.id==='a'+current;node.classList.toggle('playing',on);node.querySelector('.play').innerHTML=icon(on?'square':'play')
+ })
+ draw()
+}
+function stop(remote=true){
+ serial++;clearTimeout(timer)
+ if(source){source.onended=null;source.stop();source=null}
+ const botStop=current&&destination&&remote
+ const send=current&&channel&&remote
+ current=null;status();idleCheck()
+ if(botStop)return api('voice/stop',{})
+ if(send)return api('stop',{})
+}
+async function play(a,incoming=false){
+ if(!incoming&&current===a.id)return stop()
+ stop(false);const n=serial;current=a.id;status()
+ try{
+ if(destination&&!incoming){await playDiscord(a,n);if(n!==serial)return}else{
+ if(channel&&!incoming)await api('play/'+a.id,{})
+ if(n!==serial)return
+ ctx??=new AudioContext();await ctx.resume()
+ const raw=new Int16Array(await (await api('audio/'+a.id)).arrayBuffer())
+ if(n!==serial)return
+ const buf=ctx.createBuffer(1,raw.length,24000)
+ buf.copyToChannel(Float32Array.from(raw,v=>v/32768),0)
+ source=ctx.createBufferSource();gain=ctx.createGain();gain.gain.value=volume.value/100
+ source.buffer=buf;source.connect(gain).connect(ctx.destination);source.onended=()=>stop(false);source.start()
+ }
+ if(data.offline)return
+ await api('update/'+a.id,{recent:true});a.recent=Date.now()
+ if(view===2||sort.selectedIndex===3)render()
+ }catch(e){if(n===serial){stop(false);throw e}}
+}
+el('stop').onclick=()=>stop()
+volume.oninput=()=>{if(destination){clearTimeout(volumeDelay);volumeDelay=setTimeout(()=>api('voice/volume',{volume:volume.value/100}),80)}if(gain)gain.gain.value=volume.value/100;el('mute').innerHTML=icon(+volume.value?'volume-2':'volume-x');draw()}
+el('mute').onclick=()=>{volume.value=+volume.value?0:70;volume.oninput()}
+query.oninput=sort.onchange=()=>{scrollTo(0,0);render()}
+onkeydown=e=>{if(dlg.open)return;if(e.key==='Escape'){stop();$('aside').classList.remove('open')}if(e.key==='/'&&document.activeElement!==query){e.preventDefault();query.focus()}}
+el('menu').onclick=()=>$('aside').classList.toggle('open')
+document.onclick=async e=>{
+ const b=e.target.closest('button'),a=e.target.closest('article')
+ if(!e.target.closest('aside,#menu'))$('aside').classList.remove('open')
+ if(b?.hasAttribute('data-view')){view=+b.dataset.view;selected=[];query.value='';sort.selectedIndex=0}
+ else if(b?.hasAttribute('data-tag')){selected=[tags[b.dataset.tag]];view=0;query.value=''}
+ else if(a){
+ const clip=data.items.find(x=>x.id===a.id.slice(1))
+ if(b?.hasAttribute('data-fav')){await api('update/'+clip.id,{fav:!clip.fav});clip.fav=+!clip.fav;return render()}
+ if(b?.classList.contains('more'))return edit(clip)
+ return play(clip)
+ }else return
+ $('aside').classList.remove('open');scrollTo(0,0);render()
+}
+function modal(name,html,label,fn,extra=''){
+ el('body').onclick=null
+ $('#form h2').textContent=name;el('body').innerHTML=html+'<div id=error style="color:#ffa4ab"></div>'
+ el('actions').innerHTML=extra+'<button type=button id=cancel>Close</button>'+(label?'<button class=primary id=submit>'+label+'</button>':'')
+ el('cancel').onclick=()=>dlg.close()
+ el('form').onsubmit=async e=>{
+ e.preventDefault();if(!fn)return
+ const btn=el('submit');btn.disabled=true
+ try{await fn();dlg.close()}finally{btn.disabled=false}
+ }
+ dlg.showModal()
+}
+el('filter').onclick=()=>{
+ modal('Filter by tags','<p>Match every selected tag.</p>'+tags.map((t,i)=>'<button type=button class="'+(selected.includes(t)?'active':'')+'" data-index='+i+'>'+esc(title(t))+'</button>').join(''),'Apply',()=>{selected=[...document.querySelectorAll('#body .active')].map(b=>tags[b.dataset.index]);render()},'<button type=button id=clear>Clear</button>')
+ el('body').onclick=e=>{if(e.target.dataset.index)e.target.classList.toggle('active')}
+ el('clear').onclick=()=>document.querySelectorAll('#body .active').forEach(b=>b.classList.remove('active'))
+}
+const fields=(name,tags)=>'<label>Sound name<input id=name maxlength=60 value="'+esc(name)+'" placeholder="Use filename"></label><label>Tags, separated by commas<input maxlength=200 id=tags value="'+esc(tags)+'" placeholder="Gaming, Reactions"></label>'
+function edit(a){
+ if(data.offline)return toast('Editing requires a connection.')
+ if(!a.editable)return toast('Only the original device can edit this clip.')
+ modal('Edit sound',fields(a.name,a.tags),'Save',async()=>{await api('update/'+a.id,{name:el('name').value,tags:el('tags').value});await reload()},'<button type=button id=remove class=danger>Delete</button>')
+ if(!guild&&data.boards.length){
+  el('body').insertAdjacentHTML('beforeend','<label>Copy saved sound to a board<select id=target>'+data.boards.map(b=>'<option value="'+b.id+'">'+esc(b.name)+'</option>').join('')+'</select></label><button type=button id=share>Share copy</button>')
+  el('share').onclick=async()=>{await api('share/'+a.id,{board:el('target').value});dlg.close();toast('Copied to shared board')}
+ }
+ el('name').required=true
+ el('remove').onclick=()=>modal('Delete sound?',esc(a.name)+' will be permanently removed.','Delete',async()=>{if(current===a.id)await stop();await api('remove/'+a.id,{},'DELETE');await reload()})
+}
+el('add').onclick=()=>{
+ modal(guild?'Add to '+el('board').selectedOptions[0].textContent:'Add sounds','<label>Audio files · up to 30 seconds and 15 MB each<input required id=files type=file accept="audio/*" multiple></label>'+fields('',selected.join(', '))+'<div id=progress></div>','Import',async()=>{
+ const files=[...el('files').files],failed=[]
+ if(files.length+data.items.length>1000)throw Error('Too many files for your remaining slots.')
+ const tags=el('tags').value,name=el('name').value.trim()
+ ctx??=new AudioContext()
+ for(const [i,file] of files.entries()){
+ if(!dlg.open)break
+ el('progress').textContent='Importing '+(i+1)+' of '+files.length
+ try{
+ if(file.size>15000000)throw Error()
+ const buf=await ctx.decodeAudioData(await file.arrayBuffer())
+ if(buf.duration>30)throw Error()
+ const off=new OfflineAudioContext(1,Math.round(buf.duration*24000),24000),s=off.createBufferSource()
+ s.buffer=buf;s.connect(off.destination);s.start()
+ const pcm=Int16Array.from((await off.startRendering()).getChannelData(0),x=>32767*Math.max(-1,Math.min(1,x)))
+ await api('add?'+new URLSearchParams({name:name||file.name.replace(/\.[^.]+$/,''),tags}),pcm)
+ }catch(error){failed.push(error.message)}
+ }
+ view=0;selected=[];query.value='';sort.selectedIndex=0;await reload();render()
+ if(failed.length)toast('Could not import '+failed.length+' file(s). '+(failed[0]||'Check format, length and size.'))
+ })
+ el('files').onchange=()=>el('name').disabled=el('files').files.length>1
+}
+el('account').onclick=async()=>{
+ if(guest&&!data.auth)return toast('Discord sign-in is unavailable in this build.')
+ if(guest&&window.chrome?.webview){
+  const button=el('account')
+  button.disabled=true;button.textContent='Waiting for Discord…'
+  try{
+   const response=await fetch('/desktop/login',{method:'POST'})
+   if(!response.ok)throw Error('Could not start Discord linking.')
+   const {url,state}=await response.json()
+   window.chrome.webview.postMessage(url)
+   for(;;){
+    await new Promise(resolve=>setTimeout(resolve,900))
+    const result=await fetch('/desktop/claim/'+state,{method:'POST'})
+    if(result.status===202)continue
+    if(!result.ok)throw Error('Discord link cancelled or expired. Try again.')
+    window.chrome.webview.postMessage('linked')
+    return location.reload()
+   }
+  }finally{button.disabled=false;button.innerHTML=discord+'Link Discord'}
+ }
+ if(guest)return location.assign('/login')
+ modal(data.name,'Your personal library stays on this device. Shared boards sync while JohnBoard is open. Use a board invite on each additional device.','Sign out',async()=>{await stop();sessionStorage.removeItem('serverBoard');await fetch('/logout',{method:'POST'});location.reload()})
+}
+function switchBoard(id){
+ sessionStorage.setItem('serverBoard',id);location.reload()
+}
+el('peers').onclick=()=>{
+ const room=data.boards.find(b=>b.id===guild)
+ modal(room?room.name:'Shared boards',
+ (room?'<label>Private invite<input readonly id=invite value="'+esc(data.code)+'"></label><button type=button id=copy>Copy invite</button> <button type=button class=danger id=leave>Leave board</button>':'')+
+ '<p>Everyone with the code can add sounds and keeps a local copy. Open JohnBoard at the same time to sync. Only invite people you trust. Direct connections can reveal your IP address.</p><button type=button id=create>Create board</button> <button type=button id=join>Join with code</button>')
+ if(room){
+  el('copy').onclick=async()=>{el('invite').select();await navigator.clipboard.writeText(data.code);el('copy').textContent='Copied'}
+  el('leave').onclick=()=>modal('Leave board?','This removes your local copy and editing key. Other members keep their copies. You will need an invite to rejoin.','Leave',async()=>{await api('leave',{});localStorage.removeItem(liveKey());switchBoard('')})
+ }
+ for(const [button,field,label] of [['create','name','Board name'],['join','code','Private invite']]){
+  el(button).onclick=()=>modal(el(button).textContent,'<label>'+label+'<input id=entry required maxlength='+(field==='name'?48:320)+' autocomplete=off></label><p>Only sounds added to this board will be shared.</p>',field==='name'?'Create':'Join',async()=>{
+   const result=await (await api('rooms',{[field]:el('entry').value.trim()})).json()
+   if(field==='name')sessionStorage.setItem('showInvite','1')
+   switchBoard(result.id)
+  })
+ }
+}
+let events
+function liveKey(){return 'live/'+data.owner+'/'+guild}
+async function listen(enable){
+ await stop(false)
+ events?.close()
+ events=null;channel=null
+ if(enable){
+  ctx??=new AudioContext()
+  if(ctx.state!=='running')await ctx.resume()
+  channel={name:'Listening together'}
+  events=new EventSource('/api/live?guild='+guild)
+  events.onmessage=e=>{
+   if(!channel)return
+   if(e.data==='stop')return stop(false)
+   const a=data.items.find(x=>x.id===e.data)
+   if(a)play(a,true)
+  }
+ }
+ status()
+}
+el('output').onclick=async()=>{
+ if(destination){await stop();await api('voice/leave',{});destination=null;voiceStatus();status();return}
+ if(!guild)return el('peers').click()
+ const enable=!channel
+ localStorage.setItem(liveKey(),enable?'1':'0')
+ await listen(enable)
+ toast(enable?'Shared playback on. Friends on this board can click Listen together to hear you.':'Only you will hear your clips.')
+}
+const loginResult=new URLSearchParams(location.search).get('login')
+if(loginResult){
+ history.replaceState(null,'','/')
+ toast(loginResult==='cancelled'?'Discord sign-in cancelled.':loginResult==='expired'?'Link expired. Click Link Discord to retry.':'Discord could not connect. Please try again.')
+}
+reload().then(()=>{restoreVoice();status();if(!destination&&guild&&localStorage.getItem(liveKey())==='1')listen(true);if(guild&&sessionStorage.getItem('showInvite')){sessionStorage.removeItem('showInvite');el('peers').click()}})
+let refreshTimer,idleTimer,revision
+function scheduleRefresh(){
+ clearTimeout(refreshTimer)
+ if(document.hidden||!data?.boards.length)return
+ refreshTimer=setTimeout(async()=>{
+  try{
+   if(!document.hidden&&!dlg.open&&!current&&!loading){
+    const next=await (await api('changes')).text()
+    if(next!==revision&&!document.hidden&&!dlg.open&&!current&&!loading){
+     await reload()
+     revision=next
+    }
+   }
+  }
+  finally{scheduleRefresh()}
+ },guild?4000:15000)
+}
+function idleCheck(){
+ clearTimeout(idleTimer)
+ if(!document.hidden||channel||current)return
+ idleTimer=setTimeout(()=>{
+  if(document.hidden&&!channel&&!current&&!dlg.open&&!el('account').disabled){
+   if(ctx?.state==='running')ctx.suspend()
+   window.chrome?.webview?.postMessage('idle')
+  }
+ },1500)
+}
+document.addEventListener('visibilitychange',()=>{
+ scheduleRefresh();idleCheck()
+ if(!document.hidden&&!dlg.open&&!current&&data?.boards.length)reload()
+})
