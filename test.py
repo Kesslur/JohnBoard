@@ -69,10 +69,9 @@ with sync_playwright() as pw:
   page.wait_for_selector('a.invite')
   assert page.locator('#botSecret').count()==0
   assert 'client_id=1584252580127711346' in page.locator('a.invite').get_attribute('href')
-  page.click('#cancel')
   page.route('**/api/voice/connect',lambda route:route.fulfill(json={'id':'123','name':'Test bot','channels':[{'name':'Studio','id':'88'}]}))
   page.route('**/api/voice/play/*',lambda route:route.fulfill(status=200,body='OK'))
-  page.click('#voice')
+  page.evaluate("window.dispatchEvent(new Event('focus'))")
   page.click('[data-room]')
   with page.expect_request('**/api/voice/play/*') as sent:
    page.click('.play')

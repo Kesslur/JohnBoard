@@ -219,7 +219,14 @@ app.delete('/api/remove/:id',(r,s)=>{
  s.sendStatus(200)
 })
 app.use((err,r,s,next)=>s.status(400).send(['Board full','Already on this board','Audio unavailable','Board history full'].includes(err.message)?err.message:'Request failed. Check the file or connection.'))
-app.listen(PORT,HOST,()=>{
+if(desktop){
+ const parent=process.ppid
+ setInterval(()=>{
+  try{process.kill(parent,0)}catch(e){if(e.code==='ESRCH')process.exit(0)}
+ },5000).unref()
+}
+app.listen(PORT,HOST,err=>{
+ if(err){console.error('JohnBoard failed to listen',err.code);process.exit(1)}
  resumeBoards()
  console.log(BASE_URL)
  if(process.argv.includes('--open')&&BASE_URL==='http://localhost:3847')require('child_process').spawn('explorer.exe',[BASE_URL],{windowsHide:true})

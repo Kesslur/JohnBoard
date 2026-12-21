@@ -2,7 +2,7 @@ const $=s=>document.querySelector(s),el=id=>$('#'+id),icon=n=>'<i data-lucide="'
 const discord='<svg viewBox="0 0 24 20" fill="currentColor"><path fill-rule="evenodd" d="M4 2L9 0l1 2h4l1-2 5 2q4 6 4 14l-6 3-1.5-2.5 2.5-1.4Q12 18 5 15l2.5 1.5L6 19l-6-3Q0 8 4 2M6 10a2 2.4 0 1 0 4 0 2 2.4 0 1 0-4 0M14 10a2 2.4 0 1 0 4 0 2 2.4 0 1 0-4 0"/></svg>'
 let data,guest,view=0,selected=[],tags=[],current,ctx,source,previewing=false,timer,serial=0,notice,shown=[],limit=48,loading=false
 const dlg=$('dialog'),query=el('query'),volume=el('volume'),sort=el('sort'),grid=el('grid')
-el('logo').innerHTML=icon('audio-lines')
+el('logo').style.background='center / cover url(/JohnBoard.ico)'
 function toast(msg){el('toast').textContent=msg;clearTimeout(notice);notice=setTimeout(()=>el('toast').textContent='',4500)}
 window.onunhandledrejection=e=>{if(dlg.open)el('error').textContent=e.reason.message;else toast(e.reason.message)}
 let guild=sessionStorage.getItem('serverBoard')||''
@@ -11,10 +11,10 @@ el('board').onchange=async()=>{
  sessionStorage.setItem('serverBoard',el('board').value)
  location.reload()
 }
-async function api(path,obj,method='POST'){
+async function api(path,obj,method='POST',signal){
  if(guild)path+=(path.includes('?')?'&':'?')+'guild='+encodeURIComponent(guild)
  const raw=obj instanceof Int16Array
- const r=await fetch('/api/'+path,obj===undefined?{}:{method,headers:{'X-Library':data.owner,'Content-Type':raw?'application/octet-stream':'application/json'},body:raw?obj:JSON.stringify(obj)})
+ const r=await fetch('/api/'+path,obj===undefined?{}:{method,signal,headers:{'X-Library':data.owner,'Content-Type':raw?'application/octet-stream':'application/json'},body:raw?obj:JSON.stringify(obj)})
  if(guild&&r.status===403&&path.startsWith('list?')){sessionStorage.removeItem('serverBoard');location.reload();throw Error('Board unavailable')}
  if(r.status===401){location.reload();throw Error('Session expired. Please link Discord again.')}
  if(!r.ok)throw Error(await r.text())

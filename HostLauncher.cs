@@ -194,7 +194,7 @@ class JohnBoardHost : ServiceBase {
   MessageBox.Show("Local network access enabled. Refresh Discord voice on your other PC.","JohnBoard Host");
  }
  static void Setup(){
-  var form=new Form{Text="JohnBoard Host",ClientSize=new Size(510,278),StartPosition=FormStartPosition.CenterScreen,FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,Font=new Font("Segoe UI",10)};
+  var form=new Form{Icon=System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath),Text="JohnBoard Host",ClientSize=new Size(510,278),StartPosition=FormStartPosition.CenterScreen,FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,Font=new Font("Segoe UI",10)};
   var message=new Label{Left=22,Top=18,Width=470,Height=55,Text="Run the Discord bot in the background at Windows startup, even when nobody is signed in."};
   var label=new Label{Left=22,Top=76,Width=465,Text="Bot token   ·   Leave blank to reuse your saved token"};
   var token=new TextBox{Left=22,Top=102,Width=465,UseSystemPasswordChar=true};

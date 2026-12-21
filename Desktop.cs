@@ -75,7 +75,7 @@ class JohnBoard:Form {
   }
  }
  JohnBoard(){
-  Text="JohnBoard";Width=1350;Height=875;MinimumSize=new System.Drawing.Size(780,540);
+  Icon=System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath);Text="JohnBoard";Width=1350;Height=875;MinimumSize=new System.Drawing.Size(780,540);
   StartPosition=FormStartPosition.CenterScreen;
   BackColor=System.Drawing.Color.FromArgb(16,16,21);
   Directory.CreateDirectory(root);
@@ -90,7 +90,7 @@ class JohnBoard:Form {
   schedule.Tick+=delegate{schedule.Interval=21600000;CheckUpdates(false);};
   schedule.Start();
   menu.Items.Add("Quit JohnBoard",null,delegate{Quit();});
-  tray.Text="JohnBoard";tray.Icon=System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+  tray.Text="JohnBoard";tray.Icon=Icon;
   tray.ContextMenuStrip=menu;
   tray.MouseClick+=(o,e)=>{if(e.Button==MouseButtons.Left)RestoreWindow();};
   tray.Visible=true;
