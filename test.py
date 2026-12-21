@@ -13,7 +13,7 @@ with sync_playwright() as pw:
   page.wait_for_selector('article')
   page.screenshot(path='check.png')
   assert page.locator('article').count()==18
-  page.click('.play')
+  page.click('.preview')
   page.wait_for_selector('.playing')
   page.click('#stop')
   page.click('[data-fav]')
@@ -64,7 +64,7 @@ with sync_playwright() as pw:
    tab.wait_for_selector('article')
   login(page)
   page.route('**/api/voice/connect',lambda route:route.fulfill(json={'id':'1584252580127711346','channels':[],'offline':True}))
-  page.click('#voice')
+  page.click('.play')
   page.wait_for_selector('a.invite')
   assert page.locator('#botSecret').count()==0
   assert 'client_id=1584252580127711346' in page.locator('a.invite').get_attribute('href')
@@ -77,7 +77,7 @@ with sync_playwright() as pw:
    page.click('.play')
   assert sent.value.post_data_json['channel']=='88'
   page.click('#stop')
-  page.click('#output')
+  assert page.locator('#output,#localOnly').count()==0
   assert page.evaluate('data.items.length')==1000
   other=b.new_page()
   other.goto('http://127.0.0.1:3916')

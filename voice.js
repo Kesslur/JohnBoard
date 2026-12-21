@@ -51,16 +51,16 @@ function install({app,db,q,get}){
    if(op==='leave'){close();return s.sendStatus(200)}
    if(op==='stop'||op==='volume')return s.sendStatus(200)
    if(op==='connect'){
-    if(!reply||reply.error==='offline')return s.json({...info,offline:true})
+    if(!reply||reply.error==='offline')return s.json({...info,offline:true,reason:reply?'The voice host is connected but Discord is not ready. Try again shortly.':remote.reason()})
     if(reply.pair)return s.json({...info,pair:true})
     if(Array.isArray(reply.channels))return s.json({...info,channels:reply.channels})
    }
-   if(!reply)return s.status(503).send('JohnBoard bot is unreachable.')
+   if(!reply)return s.status(503).send(remote.reason())
    if(reply.code)return s.json({code:reply.code})
    if(reply.pair)return s.status(409).send('Open Discord voice to approve this device.')
    if(reply.error)return s.status(409).send(({busy:'Bot busy in another channel.',channel:'Join the channel and unmute, then refresh Discord voice.',rate:'Please wait before trying again.',dm:'Allow direct messages from the bot and try again.'})[reply.error]||'Voice playback failed. Check bot permissions.')
    s.sendStatus(200)
-  }catch{if(op==='connect')return s.json({...info,offline:true});s.status(503).send('Voice service unavailable.')}
+  }catch(e){if(op==='connect')return s.json({...info,offline:true,reason:e.message==='Windows credential storage unavailable'?'Windows could not open the device credentials. Check your Windows profile.':'Voice setup failed on this PC. Restart JohnBoard and retry.'});s.status(503).send('Voice service unavailable.')}
  })
  app.use('/api/voice',(r,s,next)=>{if(r.query.guild)return next();r.board=r.uid;router(r,s,next)})
  return {router,close}

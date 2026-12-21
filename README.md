@@ -10,7 +10,7 @@ See [Windows host setup](HOST.md) for the separate automatic background service.
 
 1. Link Discord, click Discord voice and Invite JohnBoard. A server manager approves View Channel, Connect and Speak once per server.
 2. Join a server voice channel. Choose Approve device and confirm the matching code in the bot's Discord DM. This approval lasts 30 days and can be revoked from the same message.
-3. Unmute and select your voice channel. Click a clip. Listeners only need Discord. Choose Local playback to return to headphones.
+3. Unmute and select your voice channel. Click a clip. Listeners only need Discord. Use the headphones button on a sound to preview privately. Play never falls back to local audio.
 
 The bot joins deafened. One channel per server at a time. The private host must be online. Voice mode sends your Discord user ID and chosen clip over an encrypted peer connection to the bot host. It can see your network address. Discord login tokens are never sent to the host.
 
@@ -19,7 +19,7 @@ The bot joins deafened. One channel per server at a time. The private host must 
 1. Open Boards and choose Create board. Send the private code only to trusted friends. Anyone with the code can join, download, redistribute and add sounds. Direct connections can reveal network addresses.
 2. Friends choose Boards and Join with code. Each new device needs the invite once, even with the same Discord account.
 3. Select the board in the sidebar and use Add sounds. To copy a personal clip, open its three-dot menu and select Share copy.
-4. Click Listen together once per board on each participating computer. Play commands go to connected listeners on that board inside JohnBoard. This does not play through Discord voice.
+4. Boards synchronize files only. Use Discord voice to play a clip to your call.
 
 ## How synchronization works
 
@@ -35,7 +35,7 @@ No dedicated host or cloud storage account is needed. Public Hyperswarm discover
 
 Launch JohnBoard.exe once from its permanent folder. Windows sign-in starts it quietly by default for that user. Right-click the JohnBoard tray icon to toggle Start with Windows or choose Quit JohnBoard. Minimize and Close both hide the window. Click the tray icon or launch the EXE again to reopen it.
 
-At sign-in, a valid profile with joined boards resumes peer sync. The desktop viewer loads only when opened. While minimized, active Listen together sessions continue playing and shared boards stay connected. Idle windows request suspension and stop refreshing. An expired session may require signing in again.
+At sign-in, a valid profile with joined boards resumes peer sync. The desktop viewer loads only when opened. While minimized, shared boards stay connected. Idle windows request suspension and stop refreshing. An expired session may require signing in again.
 
 ## Automatic updates
 

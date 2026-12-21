@@ -25,7 +25,7 @@ function write(sock,m){
 }
 function client(key,pair,node=new DHT()){
  const pending=new Map()
- let sock,seq=0,idle
+ let sock,seq=0,idle,problem,lan
  function close(){
   clearTimeout(idle)
   sock?.destroy();sock=null
@@ -35,7 +35,12 @@ function client(key,pair,node=new DHT()){
   clearTimeout(idle)
   idle=setTimeout(close,180000).unref()
   if(!sock){
-   const s=sock=node.connect(Buffer.from(key,'hex'),{keyPair:pair})
+   problem=null;lan=false
+   const s=sock=node.connect(Buffer.from(key,'hex'),{keyPair:pair,holepunch:(_r,_l,remote,local)=>{
+    lan=remote.some(x=>local.some(y=>x.host===y.host))
+    return true
+   }})
+   s.on('error',err=>{if(sock===s)problem=err.code||'NETWORK'})
    s.on('close',()=>{if(sock===s)close()})
    read(s,m=>{if(sock===s)pending.get(m.seq)?.done(m)})
   }
@@ -48,7 +53,11 @@ function client(key,pair,node=new DHT()){
    try{write(sock,{...msg,seq:n})}catch{close()}
   })
  }
- return {request,close(){close();node.destroy().catch(()=>{})}}
+ return {request,reason(){
+  if(lan)return 'Host found on your network, but the connection failed. On the host PC, open JohnBoardHost and choose Allow LAN, then retry.'
+  if(problem?.startsWith('HOLEPUNCH')||problem==='CANNOT_HOLEPUNCH')return 'Host found, but the networks could not establish a direct UDP connection. Check both firewalls and any VPN.'
+  return 'Could not reach the JohnBoard host. Check its service status and network connection.'
+ },close(){close();node.destroy().catch(()=>{})}}
 }
 async function serve(node,pair,authenticate,handle){
  let connections=0

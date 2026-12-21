@@ -177,6 +177,22 @@ class JohnBoardHost : ServiceBase {
    c.Start();c.WaitForStatus(ServiceControllerStatus.Running,TimeSpan.FromSeconds(20));
   }
  }
+ static void AllowLan(){
+  var target=Path.Combine(Updates.Latest(Store,true)??Root,"node.exe");
+  if(!File.Exists(target)||!Exists())throw new Exception("Install JohnBoard Host first.");
+  if(MessageBox.Show("Allow the installed JohnBoard worker to receive UDP from the local subnet? Only enable this on a trusted home network.","JohnBoard Host",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;
+  var psi=new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,"netsh.exe"));
+  psi.UseShellExecute=false;psi.CreateNoWindow=true;psi.RedirectStandardOutput=true;
+  string rule=" name=\"JohnBoard Host LAN\" program=\""+target+"\"";
+  psi.Arguments="advfirewall firewall delete rule"+rule+" dir=in protocol=UDP remoteip=LocalSubnet";
+  using(var p=Process.Start(psi)){p.StandardOutput.ReadToEnd();p.WaitForExit();}
+  psi.Arguments="advfirewall firewall add rule"+rule+" dir=in action=allow protocol=UDP remoteip=LocalSubnet enable=yes";
+  using(var p=Process.Start(psi)){
+   string result=p.StandardOutput.ReadToEnd();p.WaitForExit();
+   if(p.ExitCode!=0)throw new Exception(result);
+  }
+  MessageBox.Show("Local network access enabled. Refresh Discord voice on your other PC.","JohnBoard Host");
+ }
  static void Setup(){
   var form=new Form{Text="JohnBoard Host",ClientSize=new Size(510,278),StartPosition=FormStartPosition.CenterScreen,FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,Font=new Font("Segoe UI",10)};
   var message=new Label{Left=22,Top=18,Width=470,Height=55,Text="Run the Discord bot in the background at Windows startup, even when nobody is signed in."};
@@ -184,6 +200,9 @@ class JohnBoardHost : ServiceBase {
   var token=new TextBox{Left=22,Top=102,Width=465,UseSystemPasswordChar=true};
   var install=new Button{Left=22,Top=146,Width=206,Height=38,Text="Install or update and start"};
   var remove=new Button{Left=240,Top=146,Width=145,Height=38,Text="Remove service"};
+  var lan=new Button{Left=394,Top=146,Width=93,Height=38,Text="Allow LAN"};
+  lan.Click+=delegate{try{AllowLan();}catch(Exception ex){MessageBox.Show(ex.Message,"JohnBoard Host");}};
+  form.Controls.Add(lan);
   var status=new Label{Left=22,Top=202,Width=465,Height=66};
   form.Controls.AddRange(new Control[]{message,label,token,install,remove,status});
   var timer=new System.Windows.Forms.Timer{Interval=2000};

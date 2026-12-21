@@ -8,6 +8,10 @@ Keep this entire ZIP private. The operator.key file identifies the host to all p
 4. Close the old console host first. Run JohnBoardHost.exe on the host PC and approve Windows elevation. Paste the bot token once or leave the field blank to reuse the saved token. Choose Install or update and start. Wait for Online, then close the setup window.
 5. Keep the machine powered on and awake. The JohnBoard Voice Host service starts at boot before sign-in. If Discord is unavailable, the worker retries with delays from 10 seconds up to five minutes. Test in a voice channel and restart the host machine when convenient to verify boot behavior.
 
+## Local network access
+
+If the host is online but PCs on the same trusted network cannot connect, open JohnBoardHost.exe on the host and click Allow LAN. This adds a Windows Firewall rule named JohnBoard Host LAN for inbound UDP from the local subnet to the installed worker only. Reapply if a worker update changes its executable path. Remove the rule in Windows Defender Firewall if you stop hosting or move to an untrusted network.
+
 ## Maintenance
 
 Reopen JohnBoardHost.exe to check status, replace the bot token or remove the service. Use Windows Services for manual stops and restarts. The service runs as NT SERVICE\JohnBoardHost. The restricted installation folder under Program Files stores the operator key and a machine-protected token. The state folder contains a timestamped status file and device approvals. Removing the service retains these files for reinstallation. The old console host's device approvals do not transfer. Users may need to approve again.

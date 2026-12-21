@@ -30,7 +30,7 @@ class Board{
  constructor(db,row,space,options={}){
   this.db=db;this.row=row;this.space=space
   const {secret,id}=parse(row.code)
-  this.id=id;this.links=new Set();this.listeners=new Set()
+  this.id=id;this.links=new Set()
   this.key=crypto.createPrivateKey({key:row.signer,format:'der',type:'pkcs8'})
   this.pub=b64(crypto.createPublicKey(this.key).export({format:'der',type:'spki'}))
   this.q=sql=>db.prepare(sql)
@@ -41,7 +41,7 @@ class Board{
  }
  close(){
   this.closed=true
-  for(const s of this.listeners)s.end()
+
   for(const p of this.links)p.sock.destroy()
   return this.swarm.destroy().catch(()=>{})
  }
@@ -91,7 +91,7 @@ class Board{
  }
  connect(sock,secret){
   if(this.closed)return sock.destroy()
-  let greeted=false,buf=Buffer.alloc(0),ready=false,waiting='',draining=false,lastPlay=0,lastGet=0
+  let greeted=false,buf=Buffer.alloc(0),ready=false,waiting='',draining=false,lastGet=0
   const queue=new Map(),challenge=b64(crypto.randomBytes(32))
   const proof=(nonce,key)=>b64(crypto.createHmac('sha256',secret).update('JB1/'+nonce+'/'+b64(key)).digest())
   const out=[]
@@ -137,9 +137,6 @@ class Board{
    }else if(waiting&&m.record?.id===waiting){
     this.save(m.record,m.audio?un(m.audio):null,link)
     clearTimeout(timer);waiting='';next()
-   }else if((hex(m.play)||m.play==='stop')&&Date.now()-lastPlay>250){
-    if(m.play!=='stop')lastPlay=Date.now()
-    for(const res of this.listeners)res.write('data: '+m.play+'\n\n')
    }
   }
   sock.on('error',()=>{})
@@ -242,14 +239,6 @@ function install({app,db,q,library,voice}){
   r.p.close();active.delete(r.room)
   q('delete from jb_clips where room=?').run(r.room)
   q('delete from jb_rooms where room=?').run(r.room)
-  s.sendStatus(200)
- })
- router.get('/live',(r,s)=>{
-  s.set('Content-Type','text/event-stream');s.write(': connected\n\n')
-  r.p.listeners.add(s);s.on('close',()=>r.p.listeners.delete(s))
- })
- router.post(['/play/:id','/stop'],(r,s)=>{
-  for(const l of r.p.links)l.send({play:r.params.id||'stop'})
   s.sendStatus(200)
  })
  return {boards,close}

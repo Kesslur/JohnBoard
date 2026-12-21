@@ -31,16 +31,13 @@ with sync_playwright() as pw:
   c.wait_for_selector('#empty')
   c.wait_for_selector('article')
   assert c.locator('article').count()==1
-  for tab in (a,c):
-   tab.click('#output')
-   tab.wait_for_function('events.readyState===1')
-  a.click('.play')
-  c.wait_for_selector('.playing')
+  assert a.locator('#output').count()==0
+  a.click('.preview')
+  a.wait_for_selector('.playing')
+  assert not c.locator('.playing').count()
+  a.click('#stop')
   c.reload()
   c.wait_for_selector('article')
-  c.wait_for_function('events?.readyState===1')
-  c.click('#output')
-  c.wait_for_function('events===null')
   c.click('#peers')
   c.click('#leave')
   c.click('#submit')
