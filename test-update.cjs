@@ -11,7 +11,7 @@ async function run(){
   const job=fs.mkdtempSync(path.join(os.tmpdir(),'jb-test-'))
   try{
    const name=kind==='host'?'JohnBoard-Host-Windows.zip':'JohnBoard-Windows.zip'
-   const assets=[name,name+'.sig'].map(name=>({name,size:fs.statSync(name).size,state:'uploaded',browser_download_url:'https://github.com/Kesslur/JohnBoard/releases/download/v'+version+'/'+name}))
+   const assets=[name,name+'.sig'].map(name=>({name,size:fs.statSync(name).size,state:'uploaded',browser_download_url:'https://github.com/Kesslur/'+(kind==='host'?'JohnBoard':'JohnBoard-Desktop')+'/releases/download/v'+version+'/'+name}))
    const request=async url=>{
     if(url.endsWith('/latest'))return Response.json({tag_name:'v'+version,assets})
     const file=assets.find(f=>f.browser_download_url===url)

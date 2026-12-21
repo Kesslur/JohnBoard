@@ -2,8 +2,6 @@
 const fs=require('node:fs'),path=require('node:path')
 const {Readable,Transform}=require('node:stream')
 const {pipeline}=require('node:stream/promises')
-const repo='https://api.github.com/repos/Kesslur/JohnBoard/releases/latest'
-const base='https://github.com/Kesslur/JohnBoard/releases/download/'
 function newer(next,current){
  const parts=s=>/^(0|[1-9]\d{0,7})\.(0|[1-9]\d{0,7})\.(0|[1-9]\d{0,7})$/.test(s)?s.split('.').map(Number):null
  const a=parts(next),b=parts(current)
@@ -12,6 +10,9 @@ function newer(next,current){
  return false
 }
 async function check(job,kind,current,request=fetch){
+ const project=kind==='host'?'JohnBoard':'JohnBoard-Desktop'
+ const repo='https://api.github.com/repos/Kesslur/'+project+'/releases/latest'
+ const base='https://github.com/Kesslur/'+project+'/releases/download/'
  const options={headers:{'User-Agent':'JohnBoard-Updater/'+current,'Accept':'application/vnd.github+json'},signal:AbortSignal.timeout(25000)}
  const r=await request(repo,options)
  if(r.status===404)return 'private'

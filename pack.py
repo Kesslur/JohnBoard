@@ -1,13 +1,13 @@
 from pathlib import Path
 import zipfile,tempfile,subprocess,os,urllib.request,json
-files='JohnBoard.exe Microsoft.Web.WebView2.Core.dll Microsoft.Web.WebView2.WinForms.dll WebView2Loader.dll WebView2-LICENSE.txt node.exe NODE-LICENSE server.js identity.js update.js wire.js voice.js peers.js storage.js discord.json public node_modules package.json package-lock.json README.md'.split()
+files='JohnBoard.exe Microsoft.Web.WebView2.Core.dll Microsoft.Web.WebView2.WinForms.dll WebView2Loader.dll WebView2-LICENSE.txt node.exe NODE-LICENSE server.js identity.js update.js wire.js voice.js peers.js storage.js discord.json public node_modules package.json package-lock.json Desktop-README.md'.split()
 out='JohnBoard-Windows.zip'
 with zipfile.ZipFile(out,'w',zipfile.ZIP_DEFLATED,compresslevel=4) as z:
  for item in map(Path,files):
   for f in ([item] if item.is_file() else item.rglob('*')):
    if f.is_file():
     assert not f.name.endswith(('.db','.pem','.key','.env','.db-wal','.db-shm'))
-    z.write(f,'JohnBoard/'+f.as_posix())
+    z.write(f,'JohnBoard/'+('README.md' if f.name=='Desktop-README.md' else f.as_posix()))
 with tempfile.TemporaryDirectory() as t,zipfile.ZipFile(out) as z:
  assert z.testzip() is None
  assert not any(n in z.namelist() for n in ['JohnBoard/operator.key','JohnBoard/host.js','JohnBoard/JohnBoardHost.exe'])
