@@ -9,9 +9,16 @@ function nonce(key){
  return crypto.createHash('sha256').update('JohnBoard/voice/v1/'+key).digest('base64url')
 }
 async function verify(proof,key,uid,audience,resolver=keys){
- if(typeof proof!=='string'||proof.length>16384)throw Error('Missing identity')
+ if(typeof proof!=='string'||proof.length>16384)throw Object.assign(Error(),{step:'missing-id-token'})
  const {payload}=await jwtVerify(proof,resolver,{issuer:'https://discord.com',audience,algorithms:['RS256'],requiredClaims:['sub','iat','exp','nonce'],clockTolerance:15})
- if(payload.sub!==uid||payload.nonce!==nonce(key)||payload.aud!==audience||
-    (payload.azp!==undefined&&payload.azp!==audience)||payload.iat>Date.now()/1000+15)throw Error('Identity mismatch')
+ const checks={
+  subject:payload.sub===uid,
+  nonce:payload.nonce===nonce(key),
+  // jwtVerify already requires our client ID. Multiple audiences also need an authorized party.
+  audience:!Array.isArray(payload.aud)||payload.aud.length===1||payload.azp===audience,
+  client:payload.azp===undefined||payload.azp===audience,
+  clock:payload.iat<=Date.now()/1000+15
+ }
+ for(const [step,valid] of Object.entries(checks))if(!valid)throw Object.assign(Error(),{step})
 }
 module.exports={device,nonce,verify}

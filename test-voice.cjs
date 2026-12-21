@@ -25,9 +25,11 @@ async function test(){
  const connect=()=>client(keys.publicKey.toString('hex'),device,node())
  const a=connect()
  const send=(op,extra={})=>a.request({uid,op,...extra})
- const proof=await sign()
+ const appId=require('./discord.json').clientId
+ const proof=await sign([appId])
+ await require('./identity').verify(await sign(),device.publicKey.toString('hex'),uid,appId,publicKey)
  assert((await send('connect')).relink)
- for(const invalid of [await sign('wrong'),await sign(undefined,1),proof.slice(0,-8)+'AAAAAAAA']){
+ for(const invalid of [await sign('wrong'),await sign(['wrong']),await sign([appId,'wrong']),await sign(undefined,1),proof.slice(0,-8)+'AAAAAAAA']){
   assert((await send('connect',{proof:invalid})).relink)
  }
  const impostor=client(keys.publicKey.toString('hex'),DHT.keyPair(),node())

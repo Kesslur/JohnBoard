@@ -62,7 +62,7 @@ app.post('/desktop/claim/:state',(r,s)=>{
  if(!flow||!r.user||flow.key!==r.key)return s.sendStatus(403)
  if(!flow.user&&!flow.error)return s.sendStatus(202)
  pending.delete(r.params.state)
- if(flow.error)return s.sendStatus(401)
+ if(flow.error)return s.status(401).json({reason:flow.error})
  signIn(r,s,flow.user)
  s.sendStatus(200)
 })
@@ -73,24 +73,32 @@ app.get('/callback',async(r,s)=>{
  if(flow)flow.used=true
  function fail(reason){
   if(!flow)return s.redirect('/?login='+reason)
-  flow.error=true
-  return s.send('Discord link unsuccessful. Return to JohnBoard to try again.')
+  flow.error=reason
+  if(desktop)try{fs.writeFileSync(require('path').join(require('path').dirname(process.env.DB),'link-status.txt'),new Date().toISOString()+' '+reason)}catch{}
+  return s.type('text').send('JohnBoard could not finish sign-in ('+reason+'). Return to JohnBoard. You do not need to invite the bot again.')
  }
  const code_verifier=flow?.verifier||r.headers.cookie?.match(/(?:^|; )pkce=([A-Za-z0-9_-]{43})(?:;|$)/)?.[1]
  s.set('Cache-Control','no-store')
  if(!auth||!code_verifier||typeof state!=='string'||(!flow&&!r.headers.cookie?.split('; ').includes('state='+state)))return s.redirect('/?login=expired')
  s.clearCookie('state').clearCookie('pkce')
  if(typeof code!=='string')return fail('cancelled')
- let user
+ let user,step="exchange"
  try{
  const token=await fetch('https://discord.com/api/oauth2/token',{signal:AbortSignal.timeout(12000),method:'POST',body:new URLSearchParams({client_id:CLIENT_ID,code_verifier,grant_type:'authorization_code',code,redirect_uri:redirect})}).then(x=>x.json())
- if(!token.access_token)return fail('failed')
+ if(!token.access_token)return fail(['invalid_grant','invalid_client','invalid_scope'].includes(token.error)?token.error:step)
+ step='profile'
  user=await fetch('https://discord.com/api/users/@me',{signal:AbortSignal.timeout(12000),headers:{Authorization:'Bearer '+token.access_token}}).then(x=>x.json())
- if(!user.id)return fail('failed')
+ if(!user.id)return fail(step)
+ step='signature'
  const {seed,publicKey}=identity.device(code_verifier)
  await identity.verify(token.id_token,publicKey,user.id,CLIENT_ID)
+ step='windows-storage'
  user.sealed=await require('./voice').protect(JSON.stringify({seed:seed.toString('base64'),proof:token.id_token}),true)
- }catch{return fail('failed')}
+ }catch(e){
+  const claim=['nonce','iss','aud','exp','iat','sub'].includes(e.claim)?'-'+e.claim:''
+  const code=/^ERR_(JWT|JWS|JWKS|JOSE)_[A-Z_]+$/.test(e.code)?'-'+e.code:''
+  return fail(e.step||step+code+claim)
+ }
  if(flow){
   flow.user=user
   return s.send('<body style="background:#191921;color:white;font:18px system-ui;text-align:center;padding:15vh"><h1>Discord authorized</h1>Return to JohnBoard. You can close this tab.</body>')

@@ -192,7 +192,10 @@ async function linkDiscord(){
     await new Promise(resolve=>setTimeout(resolve,900))
     const result=await fetch('/desktop/claim/'+state,{method:'POST'})
     if(result.status===202)continue
-    if(!result.ok)throw Error('Discord link cancelled or expired. Try again.')
+    if(!result.ok){
+     const {reason}=await result.json().catch(()=>({}))
+     throw Error('Discord sign-in failed ('+(reason||'expired')+').')
+    }
     window.chrome.webview.postMessage('linked')
     return location.reload()
    }
