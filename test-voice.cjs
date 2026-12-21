@@ -1,15 +1,14 @@
 const assert=require('node:assert/strict'),{EventEmitter}=require('events')
 const DHT=require('hyperdht'),D=require('discord.js'),V=require('@discordjs/voice')
-const {serve,client}=require('./wire'),{pairing,playback}=require('./host')
+const {serve,client}=require('./wire'),{authorization,playback}=require('./host')
 const uid='123456789012345678'
 async function test(){
  const bot=new EventEmitter(),db=new (require('node:sqlite').DatabaseSync)(':memory:')
- let dm,encoded=0,stopped=0
+ let encoded=0,stopped=0
  const g={id:'55',name:'Board',voiceStates:{cache:new Map()}}
  const c={guild:g,guildId:'55',id:'88',name:'Lobby',type:D.ChannelType.GuildVoice,joinable:true,speakable:true,permissionsFor:()=>({has:()=>true})}
  g.voiceStates.cache.set(uid,{channelId:'88',channel:c})
  bot.guilds={cache:new D.Collection([['55',g]])}
- bot.users={send:async(id,msg)=>{assert.equal(id,uid);dm=msg}}
  bot.isReady=()=>true
  const mock={...V,joinVoiceChannel:opts=>{
   assert.equal(opts.channelId,'88');assert.equal(opts.selfDeaf,true);assert.equal(opts.selfMute,false)
@@ -18,17 +17,25 @@ async function test(){
  const net=await require('hyperdht/testnet')(4)
  const node=()=>net.createNode({firewalled:false})
  const keys=DHT.keyPair(),device=DHT.keyPair()
- await serve(node(),keys,pairing(bot,db),playback(bot,mock))
+ const {generateKeyPair,SignJWT}=require('jose')
+ const {publicKey,privateKey}=await generateKeyPair('RS256')
+ const nonce=require('./identity').nonce(device.publicKey.toString('hex'))
+ const sign=(aud=require('./discord.json').clientId,exp='5m')=>new SignJWT({nonce}).setProtectedHeader({alg:'RS256'}).setIssuer('https://discord.com').setAudience(aud).setSubject(uid).setIssuedAt().setExpirationTime(exp).sign(privateKey)
+ await serve(node(),keys,authorization(db,publicKey),playback(bot,mock))
  const connect=()=>client(keys.publicKey.toString('hex'),device,node())
  const a=connect()
  const send=(op,extra={})=>a.request({uid,op,...extra})
- assert((await send('connect')).pair)
- const result=await send('pair')
- assert(result.code&&dm.content.includes(result.code))
- const click=()=>bot.emit('interactionCreate',{isButton:()=>true,user:{id:uid},customId:dm.components[0].components[0].custom_id,update:async m=>{dm=m}})
- click()
+ const proof=await sign()
+ assert((await send('connect')).relink)
+ for(const invalid of [await sign('wrong'),await sign(undefined,1),proof.slice(0,-8)+'AAAAAAAA']){
+  assert((await send('connect',{proof:invalid})).relink)
+ }
+ const impostor=client(keys.publicKey.toString('hex'),DHT.keyPair(),node())
+ assert((await impostor.request({uid,op:'connect',proof})).relink)
+ assert((await send('connect',{proof,uid:'123456789012345679'})).relink)
+ assert.equal((await send('connect',{proof})).channels[0].id,'88')
  assert.equal((await send('connect')).channels[0].id,'88')
- assert((await send('connect',{uid:'123456789012345679'})).pair)
+ assert((await send('connect',{uid:'123456789012345679'})).relink)
  assert.equal((await send('play',{channel:'77'})).error,'channel')
  const audio=require('./storage').encode(Buffer.alloc(48000)).toString('base64')
  assert(!(await send('play',{channel:'88',volume:.7,audio})).error)
@@ -38,8 +45,8 @@ async function test(){
  assert.equal(stopped,0)
  await send('stop')
  assert.equal(stopped,1)
- click()
- assert((await send('connect')).pair)
- console.log('Pair, approve, play, isolate, revoke passed. Encoded packets',encoded)
+ db.exec('update voice_logins set expires=0')
+ assert((await send('connect')).relink)
+ console.log('Signed login, device binding, playback, isolation and expiry passed',encoded)
 }
 test().then(()=>process.exit(0),e=>{console.error(e);process.exit(1)})

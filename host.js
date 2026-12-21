@@ -4,46 +4,21 @@ const {Readable}=require('node:stream')
 const {decode}=require('./storage')
 const config=require('./discord.json')
 const {serve}=require('./wire')
-function pairing(bot,db){
- db.exec('create table if not exists devices(device text primary key,uid text,expires integer);delete from devices where expires<=unixepoch()')
- const pending=new Map(),limits=new Map()
- function limit(key,ms){
-  if(limits.has(key))return true
-  limits.set(key,true);setTimeout(()=>limits.delete(key),ms).unref()
-  return false
- }
- bot.on('interactionCreate',async i=>{
-  if(!i.isButton()||!i.customId.startsWith('jb-'))return
-  try{
-   const [_,action,id]=i.customId.split('-')
-   if(action==='revoke'){
-    db.prepare('delete from devices where device=? and uid=?').run(id,i.user.id)
-    return await i.update({content:'JohnBoard device disconnected.',components:[]})
-   }
-   const p=pending.get(id)
-   if(!p||i.user.id!==p.uid||p.until<Date.now())return await i.reply({content:'This request expired. Open Discord voice to try again.',flags:64})
-   pending.delete(id)
-   if(action==='deny')return await i.update({content:'Request declined.',components:[]})
-   if(action!=='approve')return
-   db.prepare('insert or replace into devices values(?,?,unixepoch()+2592000)').run(p.device,p.uid)
-   await i.update({content:'JohnBoard connected for 30 days. You can disconnect this device below.',components:[{type:1,components:[{type:2,style:2,label:'Disconnect device',custom_id:'jb-revoke-'+p.device}]}]})
-  }catch{}
- })
+const identity=require('./identity')
+function authorization(db,resolver){
+ db.exec('create table if not exists voice_logins(device text primary key,uid text,expires integer);delete from voice_logins where expires<=unixepoch()')
+ const lookup=db.prepare('select uid from voice_logins where device=? and expires>unixepoch()')
+ const save=db.prepare('insert or replace into voice_logins values(?,?,unixepoch()+2592000)')
  return async(device,m)=>{
   const uid=m.uid
-  if(typeof uid!=='string'||!/^\d{15,21}$/.test(uid))return {error:'denied'}
-  const linked=db.prepare('select 1 from devices where device=? and uid=? and expires>unixepoch()').get(device,uid)
-  if(linked)return {uid}
-  if(m.op!=='pair')return {pair:true}
-  if(!bot.guilds.cache.some(g=>g.voiceStates.cache.get(uid)?.channelId))return {error:'channel'}
-  if(limit('global',1000)||limit(uid,60000)||limit(device,60000))return {error:'rate'}
-  const crypto=require('node:crypto'),id=crypto.randomBytes(16).toString('hex'),code=crypto.randomBytes(4).toString('hex').toUpperCase()
-  pending.set(id,{uid,device,until:Date.now()+120000})
-  setTimeout(()=>pending.delete(id),120000).unref()
-  try{
-   await bot.users.send(uid,{content:'JohnBoard device request • **'+code+'**\nApprove only if you requested this in JohnBoard and the codes match. This lets the device play clips in your current voice channel. Otherwise decline. Expires in 2 minutes.',components:[{type:1,components:[{type:2,style:3,label:'Approve device',custom_id:'jb-approve-'+id},{type:2,style:2,label:'Decline',custom_id:'jb-deny-'+id}]}]})
-   return {code}
-  }catch{pending.delete(id);return {error:'dm'}}
+  if(typeof uid!=='string'||!/^[0-9]{15,20}$/.test(uid))return {relink:true}
+  const existing=lookup.get(device)
+  if(existing)return existing.uid===uid?{uid}:{relink:true}
+  if(m.op!=='connect'||!m.proof)return {relink:true}
+  try{await identity.verify(m.proof,device,uid,config.clientId,resolver)}
+  catch(e){return e.code==='ERR_JWKS_TIMEOUT'||e instanceof TypeError?{error:'offline'}:{relink:true}}
+  save.run(device,uid)
+  return {uid}
  }
 }
 function stereo(pcm){
@@ -125,7 +100,7 @@ function playback(bot,voice=V){
 async function main(){
  const pair=DHT.keyPair(fs.readFileSync(process.env.JB_OPERATOR_KEY||'operator.key'))
  if(pair.publicKey.toString('hex')!==config.voiceKey)throw Error()
- const bot=new D.Client({intents:[D.GatewayIntentBits.Guilds,D.GatewayIntentBits.GuildVoiceStates,D.GatewayIntentBits.DirectMessages]})
+ const bot=new D.Client({intents:[D.GatewayIntentBits.Guilds,D.GatewayIntentBits.GuildVoiceStates]})
  bot.on('error',()=>console.error('Discord gateway connection interrupted.'))
  const ready=require('node:events').once(bot,D.Events.ClientReady,{signal:AbortSignal.timeout(30000)})
  const token=fs.readFileSync(0,'utf8').trim()
@@ -133,7 +108,7 @@ async function main(){
  if(bot.user.id!==config.clientId)throw Error()
  const db=new (require('node:sqlite').DatabaseSync)(require('path').join(process.env.JB_HOST_DATA||require('path').join(process.env.LOCALAPPDATA,'JohnBoardHost'),'devices.db'))
  const handler=playback(bot)
- await serve(new DHT(),pair,pairing(bot,db),handler)
+ await serve(new DHT(),pair,authorization(db),handler)
  if(process.env.JB_HOST_DATA){
   const marker=require('path').join(process.env.JB_HOST_DATA,'update.ready')
   setInterval(()=>{if(handler.idle()&&fs.existsSync(marker))process.exit(0)},10000).unref()
@@ -141,5 +116,5 @@ async function main(){
  console.log('JohnBoard bot online')
 }
 if(require.main===module)main().catch(()=>{console.error('Unable to start. Check the JohnBoard bot token, matching host key, Discord access and network.');process.exit(1)})
-module.exports={pairing,playback}
+module.exports={authorization,playback}
 

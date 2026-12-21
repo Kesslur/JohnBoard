@@ -1,6 +1,6 @@
 from pathlib import Path
 import zipfile,tempfile,subprocess,os,urllib.request,json
-files='JohnBoard.exe Microsoft.Web.WebView2.Core.dll Microsoft.Web.WebView2.WinForms.dll WebView2Loader.dll WebView2-LICENSE.txt node.exe NODE-LICENSE server.js update.js wire.js voice.js peers.js storage.js discord.json starter.json starter public node_modules package.json package-lock.json README.md'.split()
+files='JohnBoard.exe Microsoft.Web.WebView2.Core.dll Microsoft.Web.WebView2.WinForms.dll WebView2Loader.dll WebView2-LICENSE.txt node.exe NODE-LICENSE server.js identity.js update.js wire.js voice.js peers.js storage.js discord.json starter.json starter public node_modules package.json package-lock.json README.md'.split()
 out='JohnBoard-Windows.zip'
 with zipfile.ZipFile(out,'w',zipfile.ZIP_DEFLATED,compresslevel=4) as z:
  for item in map(Path,files):

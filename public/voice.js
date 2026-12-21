@@ -10,24 +10,9 @@ function voiceStatus(){
 }
 function chooseVoice(info){
  const url='https://discord.com/oauth2/authorize?client_id='+encodeURIComponent(info.id)+'&scope=bot&permissions=3146752'
- const message=info.pair?'Invite JohnBoard once per server. Join voice, then request a private Discord message to approve this device.':info.offline?esc(info.reason||'Cannot reach the voice host. Check the host service and retry.'):info.channels.length?'Select your voice channel. Everyone in it will hear the clips you play.':'Join a server voice channel and unmute, then refresh. A server manager can invite JohnBoard once for everyone.'
- modal('Discord voice','<p>'+message+'</p><a class=invite target=_blank rel=noopener href="'+url+'">Invite JohnBoard ↗</a><button type=button id=refreshVoice>'+(info.pair?'Approve device':'Refresh')+'</button><div id=rooms>'+info.channels.map((c,i)=>'<button type=button data-room="'+i+'">'+icon('volume-2')+esc(c.name)+'</button>').join('')+'</div><p>JohnBoard joins deafened. Listeners only need Discord.</p>')
- el('refreshVoice').onclick=info.pair?async()=>{
-  el('refreshVoice').disabled=true
-  try{
-   const {code}=await (await api('voice/pair',{})).json()
-   if(!dlg.open)return
-   modal('Check your Discord messages','<p>Approve only the JohnBoard request matching this code within two minutes.</p><h3>'+esc(code)+'</h3><button type=button id=checkPair>Check approval</button>')
-   el('checkPair').onclick=openVoice
-   const button=el('checkPair')
-   for(let i=0;i<40;i++){
-    await new Promise(resolve=>setTimeout(resolve,3000))
-    if(!dlg.open||el('checkPair')!==button)return
-    const result=await (await api('voice/connect',{})).json()
-    if(!result.pair&&dlg.open&&el('checkPair')===button)return chooseVoice(result)
-   }
-  }finally{if(el('refreshVoice'))el('refreshVoice').disabled=false}
- }:openVoice
+ const message=info.offline?esc(info.reason||'Cannot reach the voice host. Check the host service and retry.'):info.channels.length?'Select your voice channel. Everyone in it will hear the clips you play.':'Join a server voice channel and unmute, then refresh. A server manager can invite JohnBoard once for everyone.'
+ modal('Discord voice','<p>'+message+'</p><a class=invite target=_blank rel=noopener href="'+url+'">Invite JohnBoard ↗</a><button type=button id=refreshVoice>'+(info.relink?'Link Discord':'Refresh')+'</button><div id=rooms>'+info.channels.map((c,i)=>'<button type=button data-room="'+i+'">'+icon('volume-2')+esc(c.name)+'</button>').join('')+'</div><p>JohnBoard joins deafened. Listeners only need Discord.</p>')
+ el('refreshVoice').onclick=info.relink?()=>{dlg.close();return linkDiscord()}:openVoice
  el('rooms').onclick=async e=>{
   const b=e.target.closest('[data-room]')
   if(!b)return

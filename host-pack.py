@@ -14,7 +14,7 @@ tmp=out.with_suffix('.tmp')
 with zipfile.ZipFile(tmp,'w',zipfile.ZIP_DEFLATED,compresslevel=4) as z:
  z.writestr('JohnBoardHost/operator.key',seed)
  z.writestr('JohnBoardHost/discord.json',json.dumps(cfg))
- for item in ['host.js','update.js','wire.js','storage.js','node.exe','NODE-LICENSE','node_modules','JohnBoardHost.exe','HOST.md','package-lock.json','package.json']:
+ for item in ['host.js','identity.js','update.js','wire.js','storage.js','node.exe','NODE-LICENSE','node_modules','JohnBoardHost.exe','HOST.md','package-lock.json','package.json']:
   path=Path(item)
   for f in ([path] if path.is_file() else path.rglob('*')):
    if f.is_file():z.write(f,'JohnBoardHost/'+f.as_posix())

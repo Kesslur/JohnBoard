@@ -36,6 +36,7 @@ function seed(owner){
 }
 app.use(express.static('public'))
 app.get('/icons.js',(r,s)=>s.sendFile(require.resolve('lucide').replace(/cjs.*$/,'umd/lucide.min.js')))
+const identity=require('./identity')
 const pending=new Map()
 function begin(r,s,desktop){
  if(desktop&&(!r.user||secure))return s.sendStatus(403)
@@ -43,7 +44,7 @@ function begin(r,s,desktop){
  const state=id(),crypto=require('node:crypto')
  const verifier=crypto.randomBytes(32).toString('base64url')
  const code_challenge=crypto.createHash('sha256').update(verifier).digest('base64url')
- const url='https://discord.com/oauth2/authorize?'+new URLSearchParams({client_id:CLIENT_ID,response_type:'code',scope:'identify',redirect_uri:redirect,state,code_challenge,code_challenge_method:"S256"})
+ const url='https://discord.com/oauth2/authorize?'+new URLSearchParams({client_id:CLIENT_ID,response_type:'code',scope:'openid identify',nonce:identity.nonce(identity.device(verifier).publicKey),redirect_uri:redirect,state,code_challenge,code_challenge_method:"S256"})
  if(desktop){
   const flow={key:r.key,verifier}
   pending.set(state,flow)
@@ -86,6 +87,9 @@ app.get('/callback',async(r,s)=>{
  if(!token.access_token)return fail('failed')
  user=await fetch('https://discord.com/api/users/@me',{signal:AbortSignal.timeout(12000),headers:{Authorization:'Bearer '+token.access_token}}).then(x=>x.json())
  if(!user.id)return fail('failed')
+ const {seed,publicKey}=identity.device(code_verifier)
+ await identity.verify(token.id_token,publicKey,user.id,CLIENT_ID)
+ user.sealed=await require('./voice').protect(JSON.stringify({seed:seed.toString('base64'),proof:token.id_token}),true)
  }catch{return fail('failed')}
  if(flow){
   flow.user=user
@@ -103,10 +107,15 @@ function signIn(r,s,user){
  q('delete from sessions where key=?').run(r.key)
  }
  else if(r.user?.owner.startsWith('guest-'))s.cookie('guest',r.key,{httpOnly:true,sameSite:'lax',maxAge:34560000000})
+ if(r.user&&!r.user.owner.startsWith('guest-')){
+  voice.forget(r.key)
+  q('delete from sessions where key=?').run(r.key)
+ }
  const key=session(s,user.id,user.global_name||user.username)
+ voice.save(key,user.id,user.sealed)
 
 }
-app.post('/logout',(r,s)=>{voice.close();if(desktop&&lastKey===r.key)remember('');if(r.user)peers.close(r.user.owner);q('delete from sessions where key=?').run(r.key);const guestKey=r.headers.cookie?.match(/(?:^|; )guest=([\w-]+)/)?.[1]
+app.post('/logout',(r,s)=>{voice.close();voice.forget(r.key);if(desktop&&lastKey===r.key)remember('');if(r.user)peers.close(r.user.owner);q('delete from sessions where key=?').run(r.key);const guestKey=r.headers.cookie?.match(/(?:^|; )guest=([\w-]+)/)?.[1]
  if(guestKey&&q("select 1 from sessions where key=? and owner like 'guest-%'").get(guestKey))s.cookie('sid',guestKey,{httpOnly:true,sameSite:'lax',maxAge:34560000000})
  else s.clearCookie('sid')
  s.clearCookie('guest').sendStatus(200)})

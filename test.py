@@ -55,6 +55,7 @@ with sync_playwright() as pw:
    assert target.startswith('https://discord.com/oauth2/authorize?')
    from urllib.parse import urlparse,parse_qs
    params=parse_qs(urlparse(target).query)
+   assert 'openid' in params['scope'][0] and len(params['nonce'][0])==43
    state=params['state'][0]
    import hashlib,base64
    verifier=next(c['value'] for c in tab.context.cookies() if c['name']=='pkce')

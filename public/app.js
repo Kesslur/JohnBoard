@@ -178,9 +178,9 @@ el('add').onclick=()=>{
  })
  el('files').onchange=()=>el('name').disabled=el('files').files.length>1
 }
-el('account').onclick=async()=>{
+async function linkDiscord(){
  if(guest&&!data.auth)return toast('Discord sign-in is unavailable in this build.')
- if(guest&&window.chrome?.webview){
+ if(window.chrome?.webview){
   const button=el('account')
   button.disabled=true;button.textContent='Waiting for Discord…'
   try{
@@ -198,7 +198,10 @@ el('account').onclick=async()=>{
    }
   }finally{button.disabled=false;button.innerHTML=discord+'Link Discord'}
  }
- if(guest)return location.assign('/login')
+ return location.assign('/login')
+}
+el('account').onclick=async()=>{
+ if(guest)return linkDiscord()
  modal(data.name,'Your personal library stays on this device. Shared boards sync while JohnBoard is open. Use a board invite on each additional device.','Sign out',async()=>{await stop();sessionStorage.removeItem('serverBoard');await fetch('/logout',{method:'POST'});location.reload()})
 }
 function switchBoard(id){

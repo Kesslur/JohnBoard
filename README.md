@@ -9,10 +9,10 @@ See [Windows host setup](HOST.md) for the separate automatic background service.
 ## Play in Discord voice
 
 1. Link Discord, click Discord voice and Invite JohnBoard. A server manager approves View Channel, Connect and Speak once per server.
-2. Join a server voice channel. Choose Approve device and confirm the matching code in the bot's Discord DM. This approval lasts 30 days and can be revoked from the same message.
+2. Join a server voice channel. If upgrading from an older version, link Discord again once for voice.
 3. Unmute and select your voice channel. Click a clip. Listeners only need Discord. Use the headphones button on a sound to preview privately. Play never falls back to local audio.
 
-The bot joins deafened. One channel per server at a time. The private host must be online. Voice mode sends your Discord user ID and chosen clip over an encrypted peer connection to the bot host. It can see your network address. Discord login tokens are never sent to the host.
+The bot joins deafened. One channel per server at a time. The private host must be online. Voice mode sends your Discord user ID and chosen clip over an encrypted peer connection to the bot host. It can see your network address. During sign-in the pinned host verifies a signed Discord ID token bound to this device. API access and refresh tokens stay on your PC. Sign out to remove the local voice credential.
 
 ## Share sounds
 
