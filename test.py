@@ -10,9 +10,11 @@ with sync_playwright() as pw:
   page.on('console',lambda m:print(m.text[:160]) if m.type=='error' else None)
   page.set_default_timeout(5000)
   page.goto('http://127.0.0.1:3916')
-  page.wait_for_selector('article')
+  page.click('#cancel')
+  page.wait_for_selector('#empty')
+  page.evaluate("async()=>{await api('add?name=Example&tags=game',new Int16Array(48000));await reload()}")
   page.screenshot(path='check.png')
-  assert page.locator('article').count()==18
+  assert page.locator('article').count()==1
   page.click('.preview')
   page.wait_for_selector('.playing')
   page.click('#stop')
@@ -32,19 +34,20 @@ with sync_playwright() as pw:
   page.fill('#tags','testing, example')
   page.click('#submit')
   page.wait_for_selector('article:has-text("Test")')
-  page.click('.more')
+  page.locator('.more').first.click()
   page.fill('#name','Edited')
   page.click('#submit')
   page.wait_for_selector('article:has-text("Edited")')
   page.reload()
+  page.click('#cancel')
   page.fill('#query','testing')
   page.wait_for_selector('article:has-text("Edited")')
   assert page.locator('article').count()==1
-  page.click('.more')
+  page.locator('.more').first.click()
   page.click('#remove')
   page.click('#submit')
   page.wait_for_selector('#empty')
-  page.evaluate("""async()=>{for(let i=0;i<982;i++)await api('add?name=clip'+i,new Int16Array(100));await reload()}""")
+  page.evaluate("""async()=>{for(let i=0;i<999;i++)await api('add?name=clip'+i,new Int16Array(100));await reload()}""")
   page.fill('#query','clip981')
   page.wait_for_selector('article:has-text("clip981")')
   assert page.evaluate('data.items.length')==1000
@@ -65,31 +68,43 @@ with sync_playwright() as pw:
    tab.wait_for_selector('article')
   login(page)
   page.route('**/api/voice/connect',lambda route:route.fulfill(json={'id':'1584252580127711346','channels':[],'offline':True}))
-  page.click('.play')
+  page.wait_for_selector('#refreshVoice')
+  page.click('#refreshVoice')
   page.wait_for_selector('a.invite')
   assert page.locator('#botSecret').count()==0
   assert 'client_id=1584252580127711346' in page.locator('a.invite').get_attribute('href')
   page.route('**/api/voice/connect',lambda route:route.fulfill(json={'id':'123','name':'Test bot','channels':[{'name':'Studio','id':'88'}]}))
-  page.route('**/api/voice/play/*',lambda route:route.fulfill(status=200,body='OK'))
+  page.route('**/api/voice/play/**',lambda route:route.fulfill(status=200,body='OK'))
   page.evaluate("window.dispatchEvent(new Event('focus'))")
   page.click('[data-room]')
-  with page.expect_request('**/api/voice/play/*') as sent:
+  page.wait_for_function("data.board==='88' && !dlg.open")
+  assert page.evaluate('data.items.length')==0
+  page.evaluate("async()=>{await api('add?name=Shared',new Int16Array(48000));await reload()}")
+  page.wait_for_selector('article:has-text("Shared")')
+  page.click('[data-fav]')
+  page.wait_for_selector('[data-fav].fav')
+  page.evaluate('reload()')
+  assert page.evaluate('data.items[0].fav')==1
+  with page.expect_request('**/api/voice/play/**') as sent:
    page.click('.play')
   assert sent.value.post_data_json['channel']=='88'
   page.click('#stop')
   assert page.locator('#output,#localOnly').count()==0
-  assert page.evaluate('data.items.length')==1000
+  assert page.evaluate('data.items.length')==1
   other=b.new_page()
   other.goto('http://127.0.0.1:3916')
-  other.wait_for_selector('article')
-  assert other.evaluate('data.items.length')==18
+  other.click('#cancel')
+  other.wait_for_selector('#empty')
+  assert other.evaluate('data.items.length')==0
   login(other)
   assert other.evaluate('data.items.length')==1000
+  other.click('#cancel')
   other.click('#account')
   with other.expect_navigation():
    other.click('#submit')
-  other.wait_for_selector('article')
-  assert other.evaluate('data.items.length')==18
+  other.click('#cancel')
+  other.wait_for_selector('#empty')
+  assert other.evaluate('data.items.length')==0
   base='http://127.0.0.1:3916'
   def post(tab,path):return tab.request.post(base+path,headers={'Origin':base})
   state=post(other,'/desktop/login').json()['state']

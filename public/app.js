@@ -1,7 +1,8 @@
-const $=s=>document.querySelector(s),el=id=>$('#'+id),icon=n=>'<i data-lucide="'+n+'"></i>',esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;'),colors=['#ff8c99','#ffca72','#b499ff','#70cbff','#68e3be','#f596dc'],draw=()=>lucide.createIcons()
+const $=s=>document.querySelector(s),el=id=>$('#'+id),icon=n=>'<i data-lucide="'+n+'"></i>',esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;'),colors=['#e28aff','#88eadb','#b499ff','#70cbff','#68e3be','#ff85d9'],draw=()=>lucide.createIcons()
 const discord='<svg viewBox="0 0 24 20" fill="currentColor"><path fill-rule="evenodd" d="M4 2L9 0l1 2h4l1-2 5 2q4 6 4 14l-6 3-1.5-2.5 2.5-1.4Q12 18 5 15l2.5 1.5L6 19l-6-3Q0 8 4 2M6 10a2 2.4 0 1 0 4 0 2 2.4 0 1 0-4 0M14 10a2 2.4 0 1 0 4 0 2 2.4 0 1 0-4 0"/></svg>'
 let data,guest,view=0,selected=[],tags=[],current,ctx,source,previewing=false,timer,serial=0,notice,shown=[],limit=48,loading=false
 const dlg=$('dialog'),query=el('query'),volume=el('volume'),sort=el('sort'),grid=el('grid')
+el('logo').textContent=''
 el('logo').style.background='center / cover url(/JohnBoard.ico)'
 function toast(msg){el('toast').textContent=msg;clearTimeout(notice);notice=setTimeout(()=>el('toast').textContent='',4500)}
 window.onunhandledrejection=e=>{if(dlg.open)el('error').textContent=e.reason.message;else toast(e.reason.message)}
@@ -12,7 +13,8 @@ el('board').onchange=async()=>{
  location.reload()
 }
 async function api(path,obj,method='POST',signal){
- if(guild)path+=(path.includes('?')?'&':'?')+'guild='+encodeURIComponent(guild)
+ if(destination)path+=(path.includes('?')?'&':'?')+'room='+encodeURIComponent(destination.id)
+ else if(guild&&!path.startsWith('voice/'))path+=(path.includes('?')?'&':'?')+'guild='+encodeURIComponent(guild)
  const raw=obj instanceof Int16Array
  const r=await fetch('/api/'+path,obj===undefined?{}:{method,signal,headers:{'X-Library':data.owner,'Content-Type':raw?'application/octet-stream':'application/json'},body:raw?obj:JSON.stringify(obj)})
  if(guild&&r.status===403&&path.startsWith('list?')){sessionStorage.removeItem('serverBoard');location.reload();throw Error('Board unavailable')}
@@ -27,18 +29,23 @@ async function reload(){
  if(loading)return
  loading=true
  try{
+ const target=destination
  const d=await (await api('list')).json()
+ if(target!==destination)return
  if(data?.owner&&d.owner!==data.owner)return location.reload()
  if(JSON.stringify(data)===JSON.stringify(d))return
  data=d;scheduleRefresh();guest=d.owner.startsWith('guest-')
  const picker=el('board')
+ revision=d.version
  picker.hidden=!d.boards.length
  const room=d.boards.find(b=>b.id===guild)
+ el('peers').hidden=!!destination
  el('peers').innerHTML=icon('users')+'<b>'+(room?(room.pending?'Syncing '+room.pending:room.online?room.online+' connected':room.issue?'Offline':'Waiting for peers'):'Boards')+'</b>'
  picker.innerHTML='<option value="">Personal library</option>'+d.boards.map(g=>'<option value="'+esc(g.id)+'">'+esc(g.name)+'</option>').join('')
  picker.value=guild
- $('#hero small').textContent=(guild?picker.selectedOptions[0]?.textContent:'MY LIBRARY')+(d.offline?' · OFFLINE':'')
+ $('#hero small').textContent=destination?destination.server:(guild?picker.selectedOptions[0]?.textContent:'MY LIBRARY')+(d.offline?' · OFFLINE':'')
  el('add').disabled=!!d.offline
+ el('add').innerHTML=icon('plus')+(destination?'Upload sounds':'Add sounds')
 
  el('account').innerHTML=discord+'<b>'+esc(guest?(d.auth?'Link Discord':'Local guest'):d.name)+'</b>'
  render()
@@ -57,8 +64,8 @@ function render(){
  shown=items.filter(a=>(!view||(view===1?a.fav:a.recent))&&selected.every(t=>split(a.tags).includes(t))&&words.every(w=>(a.name+' '+a.tags).toLowerCase().includes(w)))
  const order=sort.selectedIndex|| (view===2?3:0)
  if(order)shown.sort((a,b)=>order===1?a.name.localeCompare(b.name):order===2?a.duration-b.duration:b.recent-a.recent)
- el('count').textContent=shown.length+' sound'+(shown.length===1?'':'s')+'  •  '+(selected.length||tags.length)+' tags'
- limit=0;grid.innerHTML=shown.length?'':'<section id=empty><h2>No sounds here yet</h2>Try another search or add sounds to your library.</section>'
+ el('count').textContent=shown.length+' sound'+(shown.length===1?'':'s')+'  •  '+(selected.length||tags.length)+((selected.length||tags.length)===1?' tag':' tags')
+ limit=0;grid.innerHTML=shown.length?'':'<section id=empty><h2>No sounds here yet</h2>'+(destination&&!items.length?'Add the first sound for everyone on '+esc(destination.server)+'.':'Try another search or add a sound.')+'</section>'
  more();status()
 }
 function more(){
@@ -145,9 +152,9 @@ el('filter').onclick=()=>{
 const fields=(name,tags)=>'<label>Sound name<input id=name maxlength=60 value="'+esc(name)+'" placeholder="Use filename"></label><label>Tags, separated by commas<input maxlength=200 id=tags value="'+esc(tags)+'" placeholder="Gaming, Reactions"></label>'
 function edit(a){
  if(data.offline)return toast('Editing requires a connection.')
- if(!a.editable)return toast('Only the original device can edit this clip.')
+ if(!a.editable)return toast('Only the uploader can edit this clip.')
  modal('Edit sound',fields(a.name,a.tags),'Save',async()=>{await api('update/'+a.id,{name:el('name').value,tags:el('tags').value});await reload()},'<button type=button id=remove class=danger>Delete</button>')
- if(!guild&&data.boards.length){
+ if(!destination&&!guild&&data.boards.length){
   el('body').insertAdjacentHTML('beforeend','<label>Copy saved sound to a board<select id=target>'+data.boards.map(b=>'<option value="'+b.id+'">'+esc(b.name)+'</option>').join('')+'</select></label><button type=button id=share>Share copy</button>')
   el('share').onclick=async()=>{await api('share/'+a.id,{board:el('target').value});dlg.close();toast('Copied to shared board')}
  }
@@ -155,7 +162,7 @@ function edit(a){
  el('remove').onclick=()=>modal('Delete sound?',esc(a.name)+' will be permanently removed.','Delete',async()=>{if(current===a.id)await stop();await api('remove/'+a.id,{},'DELETE');await reload()})
 }
 el('add').onclick=()=>{
- modal(guild?'Add to '+el('board').selectedOptions[0].textContent:'Add sounds','<label>Audio files · up to 30 seconds and 15 MB each<input required id=files type=file accept="audio/*" multiple></label>'+fields('',selected.join(', '))+'<div id=progress></div>','Import',async()=>{
+ modal(destination?'Upload to '+destination.server:guild?'Add to '+el('board').selectedOptions[0].textContent:'Add sounds','<label>Audio files · up to 30 seconds and 15 MB each<input required id=files type=file accept="audio/*" multiple></label>'+fields('',selected.join(', '))+'<div id=progress></div>','Import',async()=>{
  const files=[...el('files').files],failed=[]
  if(files.length+data.items.length>1000)throw Error('Too many files for your remaining slots.')
  const tags=el('tags').value,name=el('name').value.trim()
@@ -236,19 +243,20 @@ reload().then(()=>{restoreVoice();status();if(guild&&sessionStorage.getItem('sho
 let refreshTimer,idleTimer,revision
 function scheduleRefresh(){
  clearTimeout(refreshTimer)
- if(document.hidden||!data?.boards.length)return
+ if(document.hidden||(!destination&&!data?.boards.length))return
  refreshTimer=setTimeout(async()=>{
   try{
    if(!document.hidden&&!dlg.open&&!current&&!loading){
-    const next=await (await api('changes')).text()
+    const next=await (await api(destination?'changes?version='+encodeURIComponent(revision):'changes')).text()
     if(next!==revision&&!document.hidden&&!dlg.open&&!current&&!loading){
      await reload()
      revision=next
     }
    }
   }
+  catch(e){if(destination){destination=null;voiceStatus();await reload();toast(e.message);openVoice()}}
   finally{scheduleRefresh()}
- },guild?4000:15000)
+ },destination||guild?5000:15000)
 }
 function idleCheck(){
  clearTimeout(idleTimer)

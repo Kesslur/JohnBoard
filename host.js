@@ -29,7 +29,8 @@ function stereo(pcm){
  }
  return out
 }
-function playback(bot,voice=V){
+function playback(bot,voice=V,db=new (require('node:sqlite').DatabaseSync)(':memory:')){
+ const library=require('./storage').serverLibrary(db)
  const active=new Map(),recent=new Map()
  function channels(uid){
   return bot.guilds.cache.map(g=>g.voiceStates.cache.get(uid))
@@ -50,9 +51,9 @@ function playback(bot,voice=V){
  })
  const handle=async(uid,m,session)=>{
   if(!bot.isReady())return {error:'offline'}
-  if(m.op==='connect')return {channels:channels(uid).map(c=>({id:c.id,name:c.guild.name+' / '+c.name}))}
+  if(m.op==='connect')return {channels:channels(uid).map(c=>({id:c.id,guild:c.guildId,server:c.guild.name,channel:c.name,name:c.guild.name+' / '+c.name}))}
   const level=Math.max(0,Math.min(1,Number(m.volume)||0))
-  if(m.op!=='play'){
+  if(['stop','leave','volume'].includes(m.op)){
    for(const a of active.values())if(a.session===session&&a.uid===uid){
     if(m.op==='leave')end(a)
     if(m.op==='stop'){a.request=null;a.player.stop(true)}
@@ -62,14 +63,29 @@ function playback(bot,voice=V){
   }
   const c=channels(uid).find(c=>c.id===m.channel)
   if(!c)return {error:'channel'}
+  if(m.op!=='join'&&m.op!=='play')return library.run(c.guildId,uid,m)
+  if(m.op==='play'){
   if(Date.now()-(recent.get(uid)||0)<350)return {error:'rate'}
   recent.set(uid,Date.now())
   setTimeout(()=>{if(Date.now()-recent.get(uid)>=350)recent.delete(uid)},2000).unref()
+  }
   let a=active.get(c.guildId)
+  if(a&&a.c===c&&m.op==='join'){
+   await voice.entersState(a.conn,voice.VoiceConnectionStatus.Ready,12000)
+   return active.get(c.guildId)===a&&channels(uid).includes(c)?{joined:true}:{error:'channel'}
+  }
   if(a&&a.c!==c)return {error:'busy'}
   if(!a&&active.size>=12)return {error:'busy'}
+  let pcm
+  if(m.op==='play'){
+  if(m.clip){
+   const packets=library.read(c.guildId,String(m.clip))
+   if(!packets)return {error:'missing'}
+   pcm=decode(packets)
+  }else{
   if(typeof m.audio!=='string'||m.audio.length>800000)return {error:'audio'}
-  const pcm=decode(Buffer.from(m.audio,'base64'))
+  pcm=decode(Buffer.from(m.audio,'base64'))
+  }}
   if(!a){
    const player=voice.createAudioPlayer()
    const conn=voice.joinVoiceChannel({guildId:c.guildId,channelId:c.id,adapterCreator:c.guild.voiceAdapterCreator,selfDeaf:true,selfMute:false})
@@ -84,9 +100,10 @@ function playback(bot,voice=V){
   a.uid=uid;a.session=session
   clearTimeout(a.timer);a.timer=setTimeout(()=>end(a),90000)
   try{
-   await voice.entersState(a.conn,voice.VoiceConnectionStatus.Ready,15000)
+   await voice.entersState(a.conn,voice.VoiceConnectionStatus.Ready,12000)
    if(active.get(c.guildId)!==a||a.request!==request)return {error:'cancelled'}
    if(!channels(uid).includes(c)){end(a);return {error:'channel'}}
+   if(m.op==='join')return {joined:true}
    const resource=voice.createAudioResource(Readable.from([stereo(pcm)]),{inputType:voice.StreamType.Raw,inlineVolume:true})
    resource.volume.setVolume(level)
    a.resource=resource;a.player.play(resource)
@@ -107,7 +124,7 @@ async function main(){
  await Promise.all([ready,bot.login(token)])
  if(bot.user.id!==config.clientId)throw Error()
  const db=new (require('node:sqlite').DatabaseSync)(require('path').join(process.env.JB_HOST_DATA||require('path').join(process.env.LOCALAPPDATA,'JohnBoardHost'),'devices.db'))
- const handler=playback(bot)
+ const handler=playback(bot,V,db)
  await serve(new DHT(),pair,authorization(db),handler)
  if(process.env.JB_HOST_DATA){
   const marker=require('path').join(process.env.JB_HOST_DATA,'update.ready')

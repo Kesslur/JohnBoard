@@ -69,3 +69,56 @@ function library(db,service){
  return {store,space}
 }
 module.exports={library,hash,encode,decode}
+
+// The host derives the guild from Discord's live voice state on every request.
+function serverLibrary(db){
+ db.exec('create table if not exists guild_clips(guild text,id text primary key,author text,name text,tags text,color integer,duration real,wave text,packets blob); create index if not exists by_guild on guild_clips(guild)')
+ const q=s=>db.prepare(s), revisions=new Map()
+ const bump=g=>revisions.set(g,crypto.randomUUID())
+ function read(g,id){return q('select packets from guild_clips where guild=? and id=?').get(g,id)?.packets}
+ function run(g,uid,m){
+  if(!revisions.has(g))bump(g)
+  const version=revisions.get(g)
+  const id=String(m.id||''),name=String(m.name||'').trim().slice(0,60)||'Clip',tags=String(m.tags||'').slice(0,200)
+  switch(m.op){
+   case 'catalog':{
+    if(version===m.version)return {version}
+    const offset=Number.isSafeInteger(m.offset)&&m.offset>=0?m.offset:0
+    const items=q('select id,name,tags,color,duration,wave,author=? editable from guild_clips where guild=? order by rowid desc limit 100 offset ?').all(uid,g,offset)
+    return {version,items}
+   }
+   case 'preview':{
+    const packets=read(g,id)
+    return packets?{audio:Buffer.from(packets).toString('base64')}:{error:'missing'}
+   }
+   case 'upload':{
+    if(q('select count(*) n from guild_clips where guild=?').get(g).n>=1000)return {error:'full'}
+    if(process.env.JB_HOST_DATA){
+     const disk=fs.statfsSync(process.env.JB_HOST_DATA)
+     if(disk.bavail*disk.bsize<5e9)return {error:'disk'}
+    }
+    if(typeof m.audio!=='string'||m.audio.length>800000)return {error:'audio'}
+    const packets=Buffer.from(m.audio,'base64'),pcm=decode(packets)
+    const peaks=Array(48).fill(0)
+    for(let i=0;i<pcm.length;i+=2){
+     const j=Math.floor(i*48/pcm.length)
+     peaks[j]=Math.max(peaks[j],Math.abs(pcm.readInt16LE(i)))
+    }
+    const max=Math.max(1,...peaks)
+    q('insert into guild_clips values(?,?,?,?,?,?,?,?,?)').run(g,crypto.randomUUID(),uid,name,tags,crypto.randomInt(6),pcm.length/48000,JSON.stringify(peaks.map(x=>Math.round(x*100/max))),packets)
+    break
+   }
+   case 'edit':
+    if(!q('update guild_clips set name=?,tags=? where guild=? and id=? and author=?').run(name,tags,g,id,uid).changes)return {error:'denied'}
+    break
+   case 'remove':
+    if(!q('delete from guild_clips where guild=? and id=? and author=?').run(g,id,uid).changes)return {error:'denied'}
+    break
+   default:return {error:'unsupported'}
+  }
+  bump(g)
+  return {saved:true}
+ }
+ return {read,run}
+}
+module.exports.serverLibrary=serverLibrary

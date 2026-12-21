@@ -48,14 +48,15 @@ function install({app,db,q,get}){
  }
  const router=require('express').Router()
  router.use(require('express').json({limit:'2kb'}))
- router.post(['/connect','/play/:id','/stop','/leave','/volume'],async(r,s)=>{
+ router.post(['/join','/connect','/play/:id','/stop','/leave','/volume'],async(r,s)=>{
   if(!r.uid||r.uid.startsWith('guest-'))return s.status(403).send('Link Discord first.')
   const op=r.path.split('/')[1]
   const info={id:clientId,name:'JohnBoard',channels:[]}
   if(['leave','volume','stop'].includes(op)&&!connection)return s.sendStatus(200)
   try{
    const msg={op,uid:r.uid,channel:r.body?.channel,volume:r.body?.volume}
-   if(op==='play'){
+   if(op==='play'&&r.query.room)msg.clip=r.params.id
+   else if(op==='play'){
     const row=r.p?r.p.lookup(r.params.id):get(r)
     const bytes=r.p?row?.bytes:row?.packets||(row?.pcm&&encode(Buffer.from(row.pcm)))
     if(!bytes)return s.sendStatus(404)
@@ -67,6 +68,7 @@ function install({app,db,q,get}){
     const reason=reply.pair?'Update the JohnBoard host to 1.2 or later.':'Sign in with Discord again to enable voice.'
     return op==='connect'?s.json({...info,reason,relink:!!reply.relink,offline:true}):s.status(409).send(reason)
    }
+   if(op==='join'&&reply&&!reply.error&&!reply.joined)return s.status(409).send('Update the bot host to JohnBoard 1.3 or later.')
    if(op==='leave'){close();return s.sendStatus(200)}
    if(op==='stop'||op==='volume')return s.sendStatus(200)
    if(op==='connect'){
@@ -79,6 +81,54 @@ function install({app,db,q,get}){
   }catch(e){if(op==='connect')return s.json({...info,offline:true,reason:e.message==='Windows credential storage unavailable'?'Windows could not open the device credentials. Check your Windows profile.':'Voice setup failed on this PC. Restart JohnBoard and retry.'});s.status(503).send('Voice service unavailable.')}
  })
  app.use('/api/voice',(r,s,next)=>{if(r.query.guild)return next();r.board=r.uid;router(r,s,next)})
+ const express=require('express'), shared=express.Router()
+ app.use('/api',(r,s,next)=>{
+  if(!r.query.room)return next()
+  if(!r.uid||r.uid.startsWith('guest-')||!/^\d{1,20}$/.test(r.query.room))return s.sendStatus(403)
+  shared(r,s,()=>s.sendStatus(404))
+ })
+ shared.use(express.raw({limit:1440000}),express.json())
+ shared.use(async(r,s,next)=>{
+  const remote=await open(r.key)
+  r.call=async(op,fields={})=>{
+   const result=await remote?.request({uid:r.uid,channel:r.query.room,op,...fields})
+   if(!result||result.error||result.relink||result.pair){
+    const reason=result?.relink?'Link Discord again.':({channel:'Rejoin your voice channel and unmute.',denied:'Only the uploader can change this sound.',full:'Server library full.',disk:'Host storage is low.',missing:'Sound removed.'})[result?.error]||'Cannot reach the server library.'
+    throw Object.assign(Error(reason),{shared:true})
+   }
+   return result
+  }
+  next()
+ })
+ shared.get('/list',async(r,s)=>{
+  const items=[]
+  let version
+  do{
+   const page=await r.call('catalog',{offset:items.length})
+   if(!page.items||version&&version!==page.version)throw Object.assign(Error('Library changed. Refresh to retry.'),{shared:true})
+   version=page.version
+   items.push(...page.items)
+   if(page.items.length<100)break
+  }while(items.length<1000)
+  const prefs=q('select fav,recent from prefs where person=? and clip=?')
+  for(const a of items)Object.assign(a,{icon:'music'},prefs.get(r.uid,a.id))
+  s.json({owner:r.uid,board:r.query.room,boards:[],name:r.user.name,auth:true,items,version})
+ })
+ shared.get('/changes',async(r,s)=>s.send((await r.call('catalog',{version:r.query.version})).version))
+ shared.get('/audio/:id',async(r,s)=>s.send(require('./storage').decode(Buffer.from((await r.call('preview',{id:r.params.id})).audio,'base64'))))
+ shared.post('/add',async(r,s)=>{
+  if(!Buffer.isBuffer(r.body)||!r.body.length||r.body.length%2)return s.sendStatus(400)
+  await r.call('upload',{name:r.query.name,tags:r.query.tags,audio:encode(r.body).toString('base64')})
+  s.sendStatus(201)
+ })
+ shared.post('/update/:id',async(r,s)=>{
+  const {name,tags,fav,recent}=r.body
+  if(name!=null||tags!=null)await r.call('edit',{id:r.params.id,name,tags})
+  if(fav!=null||recent)q('insert into prefs values(?,?,?,?) on conflict(person,clip) do update set fav=coalesce(excluded.fav,prefs.fav),recent=coalesce(excluded.recent,prefs.recent)').run(r.uid,r.params.id,fav==null?null:+!!fav,recent?Date.now():null)
+  s.sendStatus(200)
+ })
+ shared.delete('/remove/:id',async(r,s)=>{await r.call('remove',{id:r.params.id});s.sendStatus(200)})
+ shared.use((e,r,s,next)=>s.status(409).send(e.shared?e.message:'Server library unavailable.'))
  return {router,close,save,forget}
 }
 module.exports={install,protect}

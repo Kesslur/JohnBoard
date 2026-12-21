@@ -32,3 +32,32 @@ footer{position:fixed;bottom:0;left:0;right:0;height:76px;background:#191921;bor
 .preview:hover,.preview:focus-visible{background:#393750;color:white}
 .preview svg{width:17px;height:17px}
 #voice{max-width:45%}
+
+/* JohnBoard */
+body{background:#09071a;color:#f8f6ff;--violet:#c09aff;--soft:#aaa6c9;--line:#292544}
+aside,footer{background:#0f0c26;border-color:#262142}
+#logo{border-radius:50%;box-shadow:0 0 17px #853eff52}
+#hero{background:radial-gradient(ellipse at 74% 65%,#56219383,transparent 46%),linear-gradient(110deg,#281454,#151039 65%,#100d2c);border:1px solid #432779}
+#hero small,#rooms small{color:#78f7dd;letter-spacing:.12em;text-transform:uppercase}
+#hero canvas{image-rendering:auto}
+#hero div{max-width:65%;overflow:hidden;text-overflow:ellipsis}
+#search,#sort,#filter,#stop,dialog input,select,#board,#peers{background:#16122f;color:#ddd8fb;border-color:#32295a}
+article{background:linear-gradient(145deg,#1d173d,#12102c);border:1px solid #302653}
+article:hover{border-color:#7754cd}
+article .tag,kbd{background:#272044;color:#c8bfed}
+button.primary,button.primary:hover,#account,#voice.live{background:linear-gradient(112deg,#7c42ed,#a229dc);color:white;border:1px solid #b472ff}
+button.primary:hover,#account:hover{filter:brightness(1.15)}
+#voice{background:#23164c;border-color:#6846ba;color:#e5d9ff}
+#volume{accent-color:#87f5df}
+dialog{background:radial-gradient(ellipse at 0 0,#321766,transparent 65%),#14102d;border-color:#574080;box-shadow:0 30px 90px #03011599;padding:28px}
+dialog::backdrop{background:#050416bd;backdrop-filter:blur(5px)}
+dialog h2{display:flex;align-items:center;gap:12px;line-height:1.2}
+dialog h2:before{content:'';width:40px;height:40px;flex:none;background:center/cover url(/JohnBoard.ico);border-radius:50%}
+dialog p{color:#cbc6e8}
+#rooms{display:grid;gap:8px;margin-top:12px}
+#rooms button{padding:14px 16px;gap:14px;background:linear-gradient(120deg,#362169,#27194d);border:1px solid #7850ca;border-radius:14px;font-size:16px;text-align:left}
+#rooms button:hover{border-color:#7bfedc;background:#40247b}
+#rooms span{flex:1;overflow-wrap:anywhere}
+#rooms small{display:block;font-size:11px;margin-bottom:4px}
+#rooms svg{color:#89ffe2;flex:none}
+[hidden]{display:none!important}

@@ -1,6 +1,6 @@
 from pathlib import Path
 import zipfile,tempfile,subprocess,os,urllib.request,json
-files='JohnBoard.exe Microsoft.Web.WebView2.Core.dll Microsoft.Web.WebView2.WinForms.dll WebView2Loader.dll WebView2-LICENSE.txt node.exe NODE-LICENSE server.js identity.js update.js wire.js voice.js peers.js storage.js discord.json starter.json starter public node_modules package.json package-lock.json README.md'.split()
+files='JohnBoard.exe Microsoft.Web.WebView2.Core.dll Microsoft.Web.WebView2.WinForms.dll WebView2Loader.dll WebView2-LICENSE.txt node.exe NODE-LICENSE server.js identity.js update.js wire.js voice.js peers.js storage.js discord.json public node_modules package.json package-lock.json README.md'.split()
 out='JohnBoard-Windows.zip'
 with zipfile.ZipFile(out,'w',zipfile.ZIP_DEFLATED,compresslevel=4) as z:
  for item in map(Path,files):
@@ -19,7 +19,7 @@ with tempfile.TemporaryDirectory() as t,zipfile.ZipFile(out) as z:
  p=subprocess.Popen([str(root/'node.exe'),'server.js'],cwd=root,stdout=subprocess.PIPE,env=dict(os.environ,PORT='3918',BASE_URL=url,DB=':memory:'))
  try:
   assert p.stdout.readline().decode().strip()==url
-  assert len(json.load(urllib.request.urlopen(url+'/api/list'))['items'])==18
+  assert len(json.load(urllib.request.urlopen(url+'/api/list'))['items'])==0
   assert b'JohnBoard' in urllib.request.urlopen(url).read()
   print('ZIP startup verified',Path(out).stat().st_size)
  finally:p.terminate();p.wait()

@@ -2,7 +2,12 @@
 const {generateKeyPair,SignJWT}=require('jose')
 const keys=generateKeyPair('RS256'),identity=require('./identity'),verify=identity.verify
 identity.verify=async(...args)=>verify(...args,(await keys).publicKey)
-require('./wire').client=()=>({close(){},async request(){return {channels:[]}}})
+const library=require('./storage').serverLibrary(new (require('node:sqlite').DatabaseSync)(':memory:'))
+require('./wire').client=()=>({close(){},async request(m){
+ if(m.op==='connect')return {channels:[]}
+ if(m.op==='join')return {joined:true}
+ return library.run('55',m.uid,m)
+}})
 global.fetch=async(url,options)=>({json:async()=>{
  if(!url.endsWith('/token'))return {id:'123456789',username:'Example'}
  const nonce=identity.nonce(identity.device(options.body.get('code_verifier')).publicKey)

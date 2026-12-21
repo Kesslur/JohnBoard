@@ -8,7 +8,7 @@ db.exec(`pragma journal_mode=WAL;
 create table if not exists sounds(owner text,id text,name text,tags text,icon text,color integer,duration real,wave text,fav integer default 0,recent integer default 0,pcm blob,primary key(owner,id));
 create table if not exists sessions(key text primary key,owner text,name text,expires integer);
 delete from sessions where expires<unixepoch();`)
-const q=s=>db.prepare(s),seeds=require('./starter.json')
+const q=s=>db.prepare(s)
 const storage=require('./storage'),library=storage.library(db,service)
 function session(res,owner,name,seconds=2592000){
  const key=id()
@@ -24,15 +24,16 @@ app.use((req,res,next)=>{
  req.user=q('select * from sessions where key=? and expires>unixepoch()').get(req.key)
  next()
 })
-q('create table if not exists initialized(owner text primary key)').run()
-function seed(owner){
- if(q('select 1 from initialized where owner=?').get(owner))return
+// Retire only unchanged bundled clips. Preserve private uploads and renamed clips.
+const retired=[["Message", "mail", "8e5fc464b7c1f322c587826c6de4a914f2f94841e355f3947424f6dfe934e314"], ["Sub Pulse", "radio", "72208040ffceac390c3f6e7f9bb0b09790dfaa11a9adcc795c184a154ccfd32b"], ["Victory", "trophy", "b852620e24bcef6634e3e60292110098239722d60a9d2ff70ce9f3e7832a388f"], ["Quick Bounce", "orbit", "2a009e55f23287fc3790ed52185394bd55c7a6ed68672b8eb93b3d26db890640"], ["Alarm Clock", "alarm-clock", "74571b920cf73e451efddad04963d482bd9d51792664a5473e331035873aa57c"], ["Robot Hello", "bot", "6ed8842a68e57ffec4605deb4d6a68a2d51f137cd7cd3f08495eace71f9ab78f"], ["Deep Impact", "bomb", "e2620f4ec9dc7da05dcaf53b612110f49054e1301c5cec9b66d5701b386d8be6"], ["Magic Sparkle", "sparkles", "defa16e05781a94ef05eac8631038961a0f2bd0964c55806afbcaaeb75d6c57b"], ["Arcade Fail", "ghost", "5d77b08bacacb33d0f5ec60dc189a6d1ffe822bd3d8f282d1ebfddfee656ed64"], ["Drum Roll", "drum", "184b14be862ed7d455578c92e388203066386b9705545b01b7edccefd2fba219"], ["Doorbell", "bell", "0093ebd860b119a83605810c2ed6dd5175dd7966ee19efd9aa189b1be9bf67cc"], ["Laser Blast", "zap", "d8e6c30b36849f7c4f079d53213ad702fb0aed2334436acc48aa240adf8cefba"], ["Bubble Pop", "bubbles", "f0d0fecb173cf8df881485e597fd3fb76ff6cba8cc9b15e7e16ae2d5e0f651c1"], ["Level Up", "gamepad-2", "7db035863abe14d4ab9a1d11c6703e9a50f95d8b9214c75a990f876428262f1b"], ["Sad Trombone", "frown", "fa7e0fc05cc1a2f53861237e6f1ecb769766605f6902bbeac9b08fcf7a2f470d"], ["Bass Drop", "audio-lines", "3ef8d0686143c82de33ef15a6ad3df87aed9f4cc4cf71ebdf82c76f24026a0b5"], ["Coin Pickup", "coins", "769048d8f9543e8a446e0dd1a1ecf787ace68b120dc80bcdb11d271410d94edd"], ["Air Horn", "megaphone", "5d4563a71df64ef406747b5307f0fffced0295b6a31e45ee75364af1a47d0bf9"]]
+if(!q('pragma user_version').get().user_version){
  db.exec('begin immediate')
- try{
-  if(!q('select 1 from sounds where owner=?').get(owner))for(const a of seeds)insert(owner,a,fs.readFileSync('starter/'+a.file))
-  q('insert into initialized values(?)').run(owner)
-  db.exec('commit')
- }catch(e){db.exec('rollback');throw e}
+ for(const [name,icon,digest] of retired){
+  for(const a of q('select rowid,digest,pcm from sounds where name=? and icon=? and (author=owner or author is null)').all(name,icon)){
+   if((a.digest||(a.pcm&&storage.hash(a.pcm)))===digest)q('delete from sounds where rowid=?').run(a.rowid)
+  }
+ }
+ db.exec('pragma user_version=1;commit')
 }
 app.use(express.static('public'))
 app.get('/icons.js',(r,s)=>s.sendFile(require.resolve('lucide').replace(/cjs.*$/,'umd/lucide.min.js')))
@@ -134,7 +135,7 @@ app.use('/api',(r,s,next)=>{
  if(r.path!='/list')return s.sendStatus(401)
  r.user={owner:'guest-'+id(),name:'Local guest'}
  r.key=session(s,r.user.owner,r.user.name,34560000)
- for(const a of seeds)insert(r.user.owner,a,fs.readFileSync('starter/'+a.file))
+
  }
  r.uid=r.user.owner
  if(desktop&&((r.path==='/list'&&seenKey!==r.key)||r.path==='/rooms'||r.path==='/leave')){

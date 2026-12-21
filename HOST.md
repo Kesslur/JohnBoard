@@ -16,7 +16,7 @@ If the host is online but PCs on the same trusted network cannot connect, open J
 
 Reopen JohnBoardHost.exe to check status, replace the bot token or remove the service. Use Windows Services for manual stops and restarts. The service runs as NT SERVICE\JohnBoardHost. The restricted installation folder under Program Files stores the operator key and a machine-protected token. The state folder contains a timestamped status file and verified device sessions. Removing the service retains these files for reinstallation. Update the host first. Clients need version 1.2 or newer and a fresh Discord sign-in. The host checks Discord signatures and remembers a verified device for up to 30 days.
 
-The host checks verified device sessions and Discord voice membership. Selected clips play from memory. Initial limits are 64 control connections and 12 active voice servers. One channel per server at a time.
+The host checks verified device sessions and Discord voice membership. Version 1.3 stores shared server uploads in the service state database devices.db. Back up that database with the service stopped. Uploads pause below 5 GB of free space. Initial limits are 64 control connections and 12 active voice servers. One channel per server at a time.
 
 ## Building
 

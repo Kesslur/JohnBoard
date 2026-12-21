@@ -47,7 +47,7 @@ function client(key,pair,node=new DHT()){
   if(pending.size>=10)throw Error('Too many requests')
   return new Promise(resolve=>{
    const n=++seq
-   const timer=setTimeout(close,msg.op==='play'?35000:15000)
+   const timer=setTimeout(close,['play','join'].includes(msg.op)?35000:15000)
    const done=m=>{clearTimeout(timer);pending.delete(n);resolve(m)}
    pending.set(n,{done})
    try{write(sock,{...msg,seq:n})}catch{close()}
