@@ -12,15 +12,28 @@ async function run(){
   try{
    const name=kind==='host'?'JohnBoard-Host-Windows.zip':'JohnBoard-Windows.zip'
    const assets=[name,name+'.sig'].map(name=>({name,size:fs.statSync(name).size,state:'uploaded',browser_download_url:'https://github.com/Kesslur/'+(kind==='host'?'JohnBoard':'JohnBoard-Desktop')+'/releases/download/v'+version+'/'+name}))
+   const feed='https://api.github.com/repos/Kesslur/'+(kind==='host'?'JohnBoard':'JohnBoard-Desktop')+'/releases/latest'
    const request=async url=>{
-    if(url.endsWith('/latest'))return Response.json({tag_name:'v'+version,assets})
+    if(url===feed)return Response.json({tag_name:'v'+version,assets})
     const file=assets.find(f=>f.browser_download_url===url)
     assert(file)
     return new Response(Readable.toWeb(fs.createReadStream(file.name)))
    }
    assert.equal(await check(job,kind,version,request),'current')
    assert.equal(await check(job,kind,'1.0.0',async()=>new Response(null,{status:404})),'private')
-   assert.equal(await check(job,kind,'1.0.0',request),'downloaded')
+   for(const status of [403,429]){
+    assert.equal(await check(job,kind,'1.0.0',async()=>new Response(null,{status,headers:{'x-ratelimit-remaining':'0'}})),'limited')
+   }
+   await assert.rejects(check(job,'other',version,request),/Unknown/)
+   for(const release of [{draft:true},{prerelease:true},{tag_name:'v1.4.0-beta'}, {assets:[]},
+    {assets:assets.map(a=>({...a,browser_download_url:'https://example.invalid/untrusted'}))}]){
+    const bad=async()=>Response.json({tag_name:'v'+version,assets,...release})
+    await assert.rejects(check(job,kind,'1.0.0',bad))
+   }
+   assert.deepEqual(fs.readdirSync(job),[])
+   const phases=[]
+   assert.equal(await check(job,kind,'1.0.0',request,p=>phases.push(p)),'downloaded')
+   assert.deepEqual(phases,['downloading'])
    assert.equal(fs.statSync(path.join(job,'release.zip')).size,assets[0].size)
    assert.equal(fs.readFileSync(path.join(job,'release.sig'),'utf8'),fs.readFileSync(name+'.sig','utf8'))
   }finally{fs.rmSync(job,{recursive:true,force:true})}

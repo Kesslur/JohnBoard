@@ -83,3 +83,14 @@ dialog:has(#rooms) #personal{margin-top:12px}
 .voiceTools span{margin-right:auto}
 .voiceTools svg{width:16px;height:16px;color:#80ecd5}
 #body .voiceTools button{margin:0}
+
+#updates{flex:none;border-top:1px solid var(--line);padding:9px 0 15px}
+#checkUpdates{justify-content:flex-start;width:100%;color:#ded9fb;font-size:13px;padding:9px 10px 6px;gap:10px}
+#checkUpdates svg{width:16px;height:16px;color:#b79aff}
+#checkUpdates:disabled{cursor:progress}
+#checkUpdates:disabled svg{animation:check-spin 1.4s linear infinite}
+#updateStatus{font-size:12px;color:var(--soft);padding:0 6px 0 36px}
+#updates:is([data-state=ready],[data-state=current]) #updateStatus,#updates[data-state=ready] button{color:#87f5df}
+#updates:is([data-state=limited],[data-state=error],[data-state=invalid]) #updateStatus{color:#ffb1bd}
+@keyframes check-spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){#checkUpdates:disabled svg{animation:none}}

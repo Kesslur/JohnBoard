@@ -18,8 +18,11 @@ class UpdateTests {
     if(Updates.Stage(dir,host,ticket,zip,latest)!=null)throw new Exception("Downgrade");
     string staged=Updates.Stage(dir,host,ticket,zip,Updates.Current);
     if(staged==null||Updates.Latest(dir,host)!=staged)throw new Exception("Activation failed");
+    if(Updates.Stage(dir,host,ticket,zip,Updates.Current)!=staged)throw new Exception("Repeat staging failed");
+    if(!host&&!File.Exists(Path.Combine(staged,"public","updates.js")))throw new Exception("Missing client update UI");
     if(File.Exists(Path.Combine(staged,"operator.key")))throw new Exception("Private key in release");
     File.WriteAllText(Path.Combine(staged,"failed"),"test");
+    Reject(()=>Updates.Stage(dir,host,ticket,zip,Updates.Current));
     if(Updates.Latest(dir,host)!=null)throw new Exception("Failed build selected");
     Console.WriteLine("Verified and staged "+zip+" "+latest);
    }finally{if(Directory.Exists(dir))Directory.Delete(dir,true);}

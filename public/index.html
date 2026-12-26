@@ -1,6 +1,10 @@
 <!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><link rel=icon href="/JohnBoard.ico"><title>JohnBoard</title>
 <link rel=stylesheet href=style.css>
-<aside><strong><span id=logo>▏</span>JohnBoard</strong><select id=board aria-label="Soundboard" hidden></select><nav id=nav></nav><section id=usage></section></aside>
+<aside><strong><span id=logo>▏</span>JohnBoard</strong><select id=board aria-label="Soundboard" hidden></select><nav id=nav></nav><section id=usage></section>
+<section id=updates hidden>
+<button type=button id=checkUpdates><i data-lucide=refresh-cw></i><span>Check for updates</span></button>
+<div id=updateStatus role=status aria-live=polite></div>
+</section></aside>
 <main><header><button id=menu aria-label="Menu"><i data-lucide=menu></i></button><label id=search><i data-lucide=search></i><input id=query placeholder="Search sounds or tags…" type=search><kbd>/</kbd></label>
 <button id=peers>Boards</button><button id=account class=discord></button></header>
 <div id=hero><canvas></canvas><div><small>MY LIBRARY</small><h1>All sounds</h1><span id=count></span></div></div>
@@ -8,4 +12,4 @@
 <div id=grid></div></main>
 <footer><div id=status></div><button id=stop title="Stop playback (Esc)"><i data-lucide=square></i></button><button id=mute aria-label="Mute Discord clips" title="Mute Discord clips"><i data-lucide=volume-2></i></button><input id=volume aria-label="Discord volume" title="Discord volume" type=range value=70><button id=voice><i data-lucide=radio></i><b>Discord voice</b></button></footer>
 <dialog><form id=form><h2></h2><div id=body></div><div id=actions></div></form></dialog><div id=toast role=status></div>
-<script src=icons.js></script><script src=art.js></script><script src=voice.js></script><script src=app.js></script></html>
+<script src=icons.js></script><script src=art.js></script><script src=voice.js></script><script src=app.js></script><script src=updates.js></script></html>

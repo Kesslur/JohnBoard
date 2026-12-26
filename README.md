@@ -1,15 +1,15 @@
 # JohnBoard for Windows x64
 
-Extract the entire ZIP and launch JohnBoard.exe. Requires Microsoft Edge WebView2. Close any older Soundstack window first. The app uses localhost port 3847. Link Discord opens the browser for approval and returns control to the desktop app. You can also use a local guest profile.
+Extract the entire ZIP and launch JohnBoard.exe. Requires Microsoft Edge WebView2. Exit any previous JohnBoard session from the tray before starting a different build. The app uses localhost port 3847. Link Discord opens the browser for approval and returns control to the desktop app. You can also use a local guest profile.
 
 ## Bot host
 
-See [Windows host setup](HOST.md) for the separate automatic background service. The client and host downloads are available under Releases. Only the operator needs the host package.
+See [Windows host setup](HOST.md) for the separate automatic background service. [Get the Windows desktop app](https://github.com/Kesslur/JohnBoard-Desktop/releases/latest/download/JohnBoard-Windows.zip) to use an existing bot. Only the operator needs the [keyless host package](https://github.com/Kesslur/JohnBoard/releases/latest/download/JohnBoard-Host-Windows.zip).
 
 ## Play in Discord voice
 
 1. Install version 1.3 or newer on the bot host and desktop. A server manager invites JohnBoard once with View Channel, Connect and Speak.
-2. Link Discord and join a normal server voice channel in Discord. Unmute and choose the server and channel shown in JohnBoard. The bot joins deafened on first play and leaves after 90 seconds without playback. Playing a clip reconnects it.
+2. Link Discord and join a normal server voice channel in Discord. Choose your server and channel in JohnBoard. You can keep your mic muted. Undeafen to play. The bot joins deafened on first play and leaves after 90 seconds without playback. Playing a clip reconnects it.
 3. Upload sounds to share them with JohnBoard users in that server. The host stores up to 1,000 clips per server. All eligible voice channels in a server share one library. Only uploaders can edit or remove their clips. Stars and recent plays stay on your device. Headphones preview privately.
 4. Close the picker for your private library and existing peer boards. Personal clips stay private. Upload files while a server is selected to share them.
 
@@ -40,12 +40,15 @@ At sign-in, a valid profile with joined boards resumes peer sync. The desktop vi
 
 ## Automatic updates
 
-Starting with 1.1.0, both apps check the latest stable GitHub release from Kesslur/JohnBoard 30 seconds after startup and every six hours. The feed is anonymous. While the repository is private or offline, the installed version keeps running. There is no GitHub token to configure.
+The desktop and host check GitHub 30 seconds after launch and every six hours. No GitHub login or token is needed. If GitHub is offline or the signature is invalid, the current version stays installed.
 
-A verified desktop package launches from %LOCALAPPDATA%\JohnBoard\updates on the next start. Use the tray menu to check manually or restart into a ready update. Keep the extracted starter folder. The host worker switches after the last voice connection leaves. Its service wrapper loads the new version on the next service start. The host setup window shows the service version and update status. Existing 1.0.0 installations need a one-time manual upgrade.
+* **Desktop** — Select **Check for updates** below Sound slots or in the tray menu. The desktop fetches [JohnBoard-Desktop releases](https://github.com/Kesslur/JohnBoard-Desktop/releases/latest). After verification, restart now or fully quit from the tray and reopen later. The window close button only hides the app.
+* **Host** — Select **Check for updates** at the top of the host setup window. The Windows service fetches [JohnBoard releases](https://github.com/Kesslur/JohnBoard/releases/latest). The bot switches versions when voice is idle. The service wrapper picks up the verified version on the next service start.
+
+For older host installations, see the [one-time setup for manual checks](HOST.md#service-updates). Keep the launcher folder. The automatic updater stores versions separately and leaves libraries and credentials in place.
 
 ### Publishing a release
 
 1. Increase the three-part version in package.json, package-lock.json and the assembly attributes in Updates.cs. Keep release-public.xml unchanged.
 2. Build both apps with build.ps1 and build-host.ps1. Run python host-pack.py followed by python pack.py and sign-release.ps1 on the signing PC. The non-exportable signing key belongs to the Windows account that created it. Losing the key requires a manual upgrade to establish a new signing key.
-3. Run test-updates.ps1. Create a draft GitHub release tagged vMAJOR.MINOR.PATCH with JohnBoard-Windows.zip, JohnBoard-Host-Windows.zip and both corresponding .zip.sig files. Verify all four assets and publish as the latest stable release. Never publish JohnBoard-Host-PRIVATE.zip.
+3. Run test-updates.ps1. Create a draft GitHub release tagged vMAJOR.MINOR.PATCH with JohnBoard-Windows.zip, JohnBoard-Host-Windows.zip and both corresponding .zip.sig files. Verify all four assets and publish as the latest stable release. Repeat for Kesslur/JohnBoard-Desktop using only JohnBoard-Windows.zip and its signature. Never publish JohnBoard-Host-PRIVATE.zip.

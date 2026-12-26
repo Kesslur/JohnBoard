@@ -6,8 +6,8 @@ using System.Reflection;
 using System.Security.Cryptography;
 using System.Diagnostics;
 using System.Threading;
-[assembly: AssemblyVersion("1.3.1.0")]
-[assembly: AssemblyFileVersion("1.3.1.0")]
+[assembly: AssemblyVersion("1.3.2.0")]
+[assembly: AssemblyFileVersion("1.3.2.0")]
 
 internal static class Updates {
  internal static readonly Version Current=Assembly.GetExecutingAssembly().GetName().Version;
@@ -46,11 +46,29 @@ internal static class Updates {
   }
   return result;
  }
+ // Antivirus scanners can briefly hold newly extracted Windows executables.
+ static void MoveStaged(string tmp,string target){
+  for(int i=0;;i++){
+   try{Directory.Move(tmp,target);return;}
+   catch(IOException){if(i>=7||Directory.Exists(target))throw;}
+   catch(UnauthorizedAccessException){if(i>=7)throw;}
+   Thread.Sleep(100*(i+1));
+  }
+ }
+ static void CleanTemporary(string path){
+  try{if(Directory.Exists(path))Directory.Delete(path,true);}
+  catch(IOException){}catch(UnauthorizedAccessException){}
+ }
  internal static string Stage(string store,bool host,string ticket,string zip,Version current){
   Version version=Verify(ticket,host,zip);
   if(version<=current)return null;
   string target=Path.Combine(store,version.ToString());
-  if(Directory.Exists(target))return null;
+  if(Directory.Exists(target)){
+   if(File.Exists(Path.Combine(target,"failed")))throw new InvalidDataException("A previous start failed.");
+   if(File.ReadAllText(Path.Combine(target,"release.sig")).Trim()!=ticket.Trim()||
+      AssemblyName.GetAssemblyName(Path.Combine(target,Exe(host))).Version!=version)throw new InvalidDataException("Invalid staged update.");
+   return target;
+  }
   string tmp=Path.Combine(store,"incoming-"+Guid.NewGuid().ToString("N"));
   Directory.CreateDirectory(tmp);
   try{
@@ -71,11 +89,13 @@ internal static class Updates {
    if(AssemblyName.GetAssemblyName(Path.Combine(tmp,Exe(host))).Version!=version)throw new InvalidDataException("Wrong executable version.");
    foreach(string f in new[]{"node.exe","discord.json",host?"host.js":"server.js","update.js"})if(!File.Exists(Path.Combine(tmp,f)))throw new InvalidDataException();
    File.WriteAllText(Path.Combine(tmp,"release.sig"),ticket);
-   Directory.Move(tmp,target);
+   MoveStaged(tmp,target);
    return target;
-  }finally{if(Directory.Exists(tmp))Directory.Delete(tmp,true);}
+  }finally{CleanTemporary(tmp);}
  }
- internal static string Check(string app,string store,bool host,Version current){
+ internal sealed class RateLimited : IOException {}
+ internal sealed class Unavailable : IOException {}
+ internal static string Check(string app,string store,bool host,Version current,Action<string> report=null){
   Directory.CreateDirectory(store);
   var job=Path.Combine(store,"check-"+Guid.NewGuid().ToString("N"));
   Directory.CreateDirectory(job);
@@ -88,15 +108,21 @@ internal static class Updates {
    psi.EnvironmentVariables["JB_UPDATE_VERSION"]=current.ToString(3);
    psi.EnvironmentVariables["JB_UPDATE_KIND"]=host?"host":"desktop";
    using(var p=Process.Start(psi)){
+    p.OutputDataReceived+=delegate(object sender,DataReceivedEventArgs e){
+     if(e.Data=="downloading"&&report!=null)report("downloading");
+    };
     p.BeginErrorReadLine();p.BeginOutputReadLine();
 
     if(!p.WaitForExit(300000)){p.Kill();p.WaitForExit();throw new TimeoutException();}
-    if(p.ExitCode==4)throw new FileNotFoundException("No public releases yet.");
+    p.WaitForExit(); // Flush the asynchronous progress callback before verification.
+    if(p.ExitCode==4)throw new Unavailable();
+    if(p.ExitCode==5)throw new RateLimited();
     if(p.ExitCode!=0)throw new IOException("Cannot reach update feed.");
    }
    var ticket=Path.Combine(job,"release.sig");
    if(!File.Exists(ticket))return null;
+   if(report!=null)report("verifying");
    return Stage(store,host,File.ReadAllText(ticket),Path.Combine(job,"release.zip"),current);
-  }finally{if(Directory.Exists(job))Directory.Delete(job,true);}
+  }finally{CleanTemporary(job);}
  }
 }

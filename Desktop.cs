@@ -16,30 +16,54 @@ class JohnBoard:Form {
  readonly ToolStripMenuItem check=new ToolStripMenuItem("Check for updates");
  readonly System.Windows.Forms.Timer schedule=new System.Windows.Forms.Timer();
  bool checking;
+ string updateState="idle",readyVersion="";
+ void SendUpdateState(){
+  if(quitting||web==null||web.IsDisposed||background)return;
+  try{
+   if(web.CoreWebView2!=null)web.CoreWebView2.PostWebMessageAsString(
+    "update|"+updateState+"|"+Updates.VersionText+"|"+readyVersion);
+  }catch(InvalidOperationException){}
+ }
+ void SetUpdateState(string state){
+  updateState=state;
+  check.Enabled=!checking;
+  check.Text=state=="ready"?"Restart to update":checking?"Checking for updates...":"Check for updates";
+  SendUpdateState();
+ }
+ void ReportProgress(string phase){
+  if(quitting||!IsHandleCreated)return;
+  try{BeginInvoke(new Action(delegate{if(checking&&!quitting)SetUpdateState(phase);}));}
+  catch(InvalidOperationException){}
+ }
  async void CheckUpdates(bool manual){
   if(checking||quitting)return;
-  checking=true;check.Enabled=false;check.Text="Checking for updates...";
-  string note=null;
+  checking=true;SetUpdateState("checking");
+  string state="error",note=null;
   try{
-   string readyPath=await System.Threading.Tasks.Task.Run(()=>Updates.Latest(Store,false)??Updates.Check(AppDomain.CurrentDomain.BaseDirectory,Store,false,Updates.Current));
+   string readyPath=await System.Threading.Tasks.Task.Run(()=>Updates.Latest(Store,false)??Updates.Check(AppDomain.CurrentDomain.BaseDirectory,Store,false,Updates.Current,ReportProgress));
    if(quitting)return;
-   if(readyPath!=null){
-    check.Text="Restart to update";
-    note="A verified update will launch next time you open JohnBoard.";
-    if(manual&&MessageBox.Show("Restart JohnBoard now to apply the verified update?","JohnBoard",MessageBoxButtons.YesNo)==DialogResult.Yes){
+   if(readyPath==null){
+    state="current";
+    if(manual)note="You're up to date.";
+   }else{
+    readyVersion=new Version(Path.GetFileName(readyPath)).ToString(3);
+    state="ready";
+    note="Version "+readyVersion+" is verified and ready for the next launch.";
+    if(manual&&MessageBox.Show(this,"Version "+readyVersion+" is ready. Restart JohnBoard now?\n\nChoose No to use it on your next launch.","JohnBoard update",MessageBoxButtons.YesNo,MessageBoxIcon.Information)==DialogResult.Yes){
      var start=new ProcessStartInfo(Path.Combine(readyPath,"JohnBoard.exe"),"--after-update "+Process.GetCurrentProcess().Id);
      start.UseShellExecute=false;
      Process.Start(start);Quit();return;
     }
-   }else if(manual)note="You have the latest version.";
-  }catch(FileNotFoundException){if(manual)note="No public release is available yet.";}
-  catch(Exception){if(manual)note="Could not verify an update. The installed version is unchanged.";}
+   }
+  }catch(Updates.RateLimited){state="limited";if(manual)note="GitHub is limiting requests. Try again later.";}
+  catch(Updates.Unavailable){if(manual)note="The GitHub release is unavailable. Try again later.";}
+  catch(InvalidDataException){state="invalid";if(manual)note="Update verification failed. Your installed version is unchanged.";}
+  catch(Exception){if(manual)note="Update failed. Check your connection and try again.";}
   finally{
    checking=false;
    if(!quitting){
-    if(check.Text!="Restart to update")check.Text="Check for updates";
-    check.Enabled=true;
-    if(note!=null)tray.ShowBalloonTip(4500,"JohnBoard "+Updates.VersionText,note,ToolTipIcon.Info);
+    SetUpdateState(state);
+    if(note!=null&&(background||!ContainsFocus))tray.ShowBalloonTip(4500,"JohnBoard "+Updates.VersionText,note,ToolTipIcon.Info);
    }
   }
  }
@@ -147,7 +171,7 @@ class JohnBoard:Form {
   if(web!=null){
    web.Visible=true;
    if(web.CoreWebView2!=null){
-    web.CoreWebView2.Resume();
+    web.CoreWebView2.Resume();SendUpdateState();
     try{web.CoreWebView2.MemoryUsageTargetLevel=CoreWebView2MemoryUsageTargetLevel.Normal;}catch(NotImplementedException){}
    }
   }
@@ -183,7 +207,10 @@ class JohnBoard:Form {
    core.NavigationStarting+=(o,e)=>{if(!e.Uri.StartsWith(url))e.Cancel=true;};
    core.WebMessageReceived+=async(o,e)=>{
     if(!e.Source.StartsWith(url))return;
-    var msg=e.TryGetWebMessageAsString();
+    string msg;
+    try{msg=e.TryGetWebMessageAsString();}catch(ArgumentException){return;}
+    if(msg=="updates:status"){SendUpdateState();return;}
+    if(msg=="updates:check"){CheckUpdates(true);return;}
     if(msg.StartsWith("https://discord.com/oauth2/authorize?"))Process.Start(msg);
     if(msg=="linked")RestoreWindow();
     if(msg=="idle"&&background&&!quitting){

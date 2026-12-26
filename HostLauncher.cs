@@ -23,21 +23,44 @@ class JohnBoardHost : ServiceBase {
  static readonly string UpdateStatus=Path.Combine(Data,"updates.txt");
  static readonly string RunningFolder=Path.GetDirectoryName(typeof(JohnBoardHost).Assembly.Location);
  string WorkerFolder(){return Updates.Latest(Store,true)??RunningFolder;}
+ // The service alone downloads and stages updates. The elevated setup window
+ // can request a check, but never runs executables out of the writable store.
+ const int CheckCommand=172;
+ static readonly string ManualReady=Path.Combine(Data,"manual-check.enabled");
+ readonly AutoResetEvent checkNow=new AutoResetEvent(false);
+ volatile bool checking;
+ protected override void OnCustomCommand(int command){
+  if(command==CheckCommand&&!checking&&!stopping.WaitOne(0))checkNow.Set();
+ }
+ static void UpdateNote(string message){
+  try{File.WriteAllText(UpdateStatus,DateTime.Now.ToString("g")+"  "+message);}
+  catch(IOException){}catch(UnauthorizedAccessException){}
+ }
+ void UpdateOnce(){
+  checking=true;
+  try{
+   if(File.Exists(Restart)){UpdateNote("Update ready. Waiting for idle voice channels.");return;}
+   UpdateNote("Checking GitHub for updates...");
+   var folder=WorkerFolder();
+   var version=System.Reflection.AssemblyName.GetAssemblyName(Path.Combine(folder,"JohnBoardHost.exe")).Version;
+   string next=Updates.Check(folder,Store,true,version,phase=>UpdateNote(
+    phase=="downloading"?"Downloading host update...":"Verifying host update..."));
+   if(stopping.WaitOne(0))return;
+   if(next==null){UpdateNote("Up to date. Host v"+version.ToString(3));return;}
+   UpdateNote("Update ready. Waiting for idle voice channels.");
+   File.WriteAllText(Restart,Path.GetFileName(next));
+  }catch(Updates.RateLimited){UpdateNote("GitHub request limit reached. Try later.");}
+   catch(Updates.Unavailable){UpdateNote("Release unavailable. Will retry automatically.");}
+   catch(InvalidDataException){UpdateNote("Verification failed. Installed version unchanged.");}
+   catch{UpdateNote("Update check failed. Will retry automatically.");}
+   finally{checking=false;}
+ }
  void WatchUpdates(){
-  while(!stopping.WaitOne(30000)){
-   string message;
-   try{
-    var folder=WorkerFolder();
-    var version=System.Reflection.AssemblyName.GetAssemblyName(Path.Combine(folder,"JohnBoardHost.exe")).Version;
-    string next=Updates.Check(folder,Store,true,version);
-    if(next!=null&&!stopping.WaitOne(0)){
-     File.WriteAllText(Restart,Path.GetFileName(next));
-     message="Update ready. Waiting for idle voice channels.";
-    }else message="Checked for updates";
-   }catch(FileNotFoundException){message="Waiting for public releases";}
-   catch{message="Update check failed. Will retry automatically.";}
-   try{File.WriteAllText(UpdateStatus,DateTime.Now.ToString("g")+"  "+message);}catch{}
-   if(stopping.WaitOne(21570000))return;
+  WaitHandle[] events={stopping,checkNow};
+  int delay=30000;
+  while(WaitHandle.WaitAny(events,delay)!=0){
+   UpdateOnce();
+   delay=21600000;
   }
  }
  readonly object gate=new object();
@@ -50,8 +73,16 @@ class JohnBoardHost : ServiceBase {
  static string ReadToken(){
   return Encoding.UTF8.GetString(ProtectedData.Unprotect(File.ReadAllBytes(Token),null,DataProtectionScope.LocalMachine));
  }
+ // Keep the existing program-specific LAN rule when the runtime is unchanged.
+ static string Runtime(string folder){
+  var bundled=Path.Combine(folder,"node.exe");
+  var installed=Path.Combine(Root,"node.exe");
+  if(!string.Equals(bundled,installed,StringComparison.OrdinalIgnoreCase)&&File.Exists(installed)
+     &&Updates.Digest(bundled)==Updates.Digest(installed))return installed;
+  return bundled;
+ }
  static Process StartWorker(string root,string token,string script){
-  var psi=new ProcessStartInfo(Path.Combine(root,"node.exe"),script);
+  var psi=new ProcessStartInfo(script=="host.js"?Runtime(root):Path.Combine(root,"node.exe"),script);
   psi.WorkingDirectory=root;
   psi.UseShellExecute=false;psi.CreateNoWindow=true;
   psi.RedirectStandardInput=true;psi.RedirectStandardOutput=true;psi.RedirectStandardError=true;
@@ -78,7 +109,13 @@ class JohnBoardHost : ServiceBase {
     }
     string line;
     while((line=worker.StandardOutput.ReadLine())!=null){
-     if(line.StartsWith("JohnBoard bot online")){try{if(!File.Exists(Restart)&&File.Exists(UpdateStatus)&&File.ReadAllText(UpdateStatus).Contains("Waiting for idle"))File.WriteAllText(UpdateStatus,"Update applied");}catch(IOException){}Status("Online  v"+System.Reflection.AssemblyName.GetAssemblyName(Path.Combine(folder,"JohnBoardHost.exe")).Version.ToString(3));delay=10;online=true;failures=0;}
+     if(line.StartsWith("JohnBoard bot online")){
+      var version=System.Reflection.AssemblyName.GetAssemblyName(Path.Combine(folder,"JohnBoardHost.exe")).Version.ToString(3);
+      try{
+       if(!File.Exists(Restart)&&File.Exists(UpdateStatus)&&File.ReadAllText(UpdateStatus).Contains("Waiting for idle"))UpdateNote("Update applied. Host v"+version);
+      }catch(IOException){}
+      Status("Online  v"+version);delay=10;online=true;failures=0;
+     }
     }
     worker.WaitForExit();
    }catch(Exception){ }
@@ -100,9 +137,14 @@ class JohnBoardHost : ServiceBase {
    delay=Math.Min(delay*2,300);
   }
  }
- protected override void OnStart(string[] args){new Thread(Loop){IsBackground=true}.Start();new Thread(WatchUpdates){IsBackground=true}.Start();}
+ protected override void OnStart(string[] args){
+  File.WriteAllText(ManualReady,Updates.VersionText);
+  new Thread(Loop){IsBackground=true}.Start();
+  new Thread(WatchUpdates){IsBackground=true}.Start();
+ }
  protected override void OnStop(){
   stopping.Set();
+  try{File.Delete(ManualReady);}catch(IOException){}
   lock(gate){if(worker!=null&&!worker.HasExited)worker.Kill();}
   Status("Stopped");
  }
@@ -178,7 +220,7 @@ class JohnBoardHost : ServiceBase {
   }
  }
  static void AllowLan(){
-  var target=Path.Combine(Updates.Latest(Store,true)??Root,"node.exe");
+  var target=Runtime(Updates.Latest(Store,true)??Root);
   if(!File.Exists(target)||!Exists())throw new Exception("Install JohnBoard Host first.");
   if(MessageBox.Show("Allow the installed JohnBoard worker to receive UDP from the local subnet? Only enable this on a trusted home network.","JohnBoard Host",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;
   var psi=new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,"netsh.exe"));
@@ -193,37 +235,83 @@ class JohnBoardHost : ServiceBase {
   }
   MessageBox.Show("Local network access enabled. Refresh Discord voice on your other PC.","JohnBoard Host");
  }
- static void Setup(){
-  var form=new Form{Icon=System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath),Text="JohnBoard Host",ClientSize=new Size(510,278),StartPosition=FormStartPosition.CenterScreen,FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,Font=new Font("Segoe UI",10)};
-  var message=new Label{Left=22,Top=18,Width=470,Height=55,Text="Run the Discord bot in the background at Windows startup, even when nobody is signed in."};
-  var label=new Label{Left=22,Top=76,Width=465,Text="Bot token   ·   Leave blank to reuse your saved token"};
-  var token=new TextBox{Left=22,Top=102,Width=465,UseSystemPasswordChar=true};
-  var install=new Button{Left=22,Top=146,Width=206,Height=38,Text="Install or update and start"};
-  var remove=new Button{Left=240,Top=146,Width=145,Height=38,Text="Remove service"};
-  var lan=new Button{Left=394,Top=146,Width=93,Height=38,Text="Allow LAN"};
+ static Form SetupWindow(){
+  var form=new Form{Icon=System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath),Text="JohnBoard Host",ClientSize=new Size(530,335),StartPosition=FormStartPosition.CenterScreen,FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,Font=new Font("Segoe UI",10),AutoScaleMode=AutoScaleMode.Dpi};
+  var title=new Label{Left=22,Top=18,Width=255,Height=28,Text="JohnBoard Host",Font=new Font("Segoe UI",14,FontStyle.Bold)};
+  var status=new Label{Left=23,Top=51,Width=485,Height=24,AutoEllipsis=true};
+  var update=new Label{Left=23,Top=79,Width=485,Height=44};
+  var check=new Button{Left=325,Top=16,Width=182,Height=36,Text="Check for updates"};
+  var line=new Label{Left=23,Top=128,Width=484,Height=2,BorderStyle=BorderStyle.Fixed3D};
+  var label=new Label{Left=22,Top=147,Width=485,Text="Bot token   ·   Leave blank to reuse your saved token"};
+  var token=new TextBox{Left=23,Top=174,Width=484,UseSystemPasswordChar=true};
+  var install=new Button{Left=23,Top=218,Width=196,Height=38,Text="Install and start"};
+  var lan=new Button{Left=229,Top=218,Width=110,Height=38,Text="Allow LAN"};
+  var remove=new Button{Left=349,Top=218,Width=158,Height=38,Text="Remove service"};
+  var message=new Label{Left=23,Top=271,Width=484,Height=52,Text="The service runs at Windows startup. Verified updates apply automatically when voice is idle."};
   lan.Click+=delegate{try{AllowLan();}catch(Exception ex){MessageBox.Show(ex.Message,"JohnBoard Host");}};
-  form.Controls.Add(lan);
-  var status=new Label{Left=22,Top=202,Width=465,Height=66};
-  form.Controls.AddRange(new Control[]{message,label,token,install,remove,status});
-  var timer=new System.Windows.Forms.Timer{Interval=2000};
+  form.Controls.AddRange(new Control[]{title,status,check,update,line,label,token,install,lan,remove,message});
+  var timer=new System.Windows.Forms.Timer{Interval=1500};
+  DateTime requested=DateTime.MinValue;
   Action refresh=delegate{
    try{
-    remove.Enabled=Exists();
-    status.Text=remove.Enabled?(new ServiceController(NameId).Status+"   "+(File.Exists(StatusFile)?File.ReadAllText(StatusFile):"")+(File.Exists(UpdateStatus)?"\n"+File.ReadAllText(UpdateStatus):"")):"Service not installed";
+    bool installed=Exists();
+    remove.Enabled=lan.Enabled=installed;
+    check.Enabled=false;
+    check.Text="Check for updates";
+    install.Text=installed?"Reinstall and start":"Install and start";
+    if(!installed){
+     status.Text="Service not installed";
+     update.Text="Install the host once to enable GitHub updates.";
+     return;
+    }
+    using(var service=new ServiceController(NameId)){
+     var state=service.Status;
+     status.Text=state+"   "+(File.Exists(StatusFile)?File.ReadAllText(StatusFile):"");
+     if(state!=ServiceControllerStatus.Running){
+      update.Text="Start the Windows service to check for updates.";
+      return;
+     }
+    }
+    if(!File.Exists(ManualReady)){
+     install.Text="Install v"+Updates.VersionText+" and start";
+     update.Text="Install this version once to enable manual checks. The service also checks automatically.";
+     return;
+    }
+    string note=File.Exists(UpdateStatus)?File.ReadAllText(UpdateStatus):"Automatic checks are on.";
+    bool waiting=File.Exists(Restart);
+    bool busy=note.Contains("Checking GitHub")||note.Contains("Downloading host")||note.Contains("Verifying host");
+    if(busy&&File.GetLastWriteTimeUtc(UpdateStatus)<DateTime.UtcNow.AddMinutes(-6))busy=false;
+    if((DateTime.UtcNow-requested).TotalSeconds<3&&File.GetLastWriteTimeUtc(UpdateStatus)<requested){
+     busy=true;note="Requesting an update check...";
+    }
+    check.Enabled=!busy&&!waiting;
+    check.Text=waiting?"Update ready":busy?"Checking...":"Check for updates";
+    update.Text=note;
    }catch{status.Text="Checking service status...";}
   };
+  check.Click+=delegate{
+   try{
+    using(var service=new ServiceController(NameId)){
+     requested=DateTime.UtcNow;
+     service.ExecuteCommand(CheckCommand);
+    }
+    check.Enabled=false;check.Text="Checking...";
+    update.Text="Checking GitHub for updates...";
+   }catch{MessageBox.Show(form,"Could not contact the JohnBoard service. Check that it is running.","JohnBoard Host");}
+  };
   timer.Tick+=delegate{refresh();};timer.Start();refresh();
+  form.FormClosed+=delegate{timer.Dispose();};
   install.Click+=async delegate{
-   string entered=token.Text.Trim();token.Clear();install.Enabled=remove.Enabled=false;timer.Stop();status.Text="Installing background service...";
+   string entered=token.Text.Trim();token.Clear();check.Enabled=install.Enabled=remove.Enabled=lan.Enabled=false;timer.Stop();status.Text="Installing background service...";update.Text="";
    try{await System.Threading.Tasks.Task.Run(()=>Install(entered));}
    catch(Exception e){MessageBox.Show(e.Message,"JohnBoard Host");}
-   finally{install.Enabled=true;refresh();timer.Start();}
+   finally{if(!form.IsDisposed){install.Enabled=true;refresh();timer.Start();}}
   };
   remove.Click+=delegate{
    if(MessageBox.Show("Stop and remove the service? Local files and credentials will remain in Program Files for reinstall.","JohnBoard Host",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;
    try{StopHost();Sc("delete "+NameId);refresh();}catch(Exception e){MessageBox.Show(e.Message);}
   };
-  Application.Run(form);
+  return form;
  }
  [STAThread] static void Main(string[] args){
   if(args.Length>0&&args[0]=="--service"){
@@ -249,6 +337,6 @@ class JohnBoardHost : ServiceBase {
    try{Process.Start(new ProcessStartInfo(Application.ExecutablePath){Verb="runas",UseShellExecute=true});}catch{MessageBox.Show("Windows administrator approval is needed to install the service.");}
    return;
   }
-  Setup();
+  Application.Run(SetupWindow());
  }
 }
