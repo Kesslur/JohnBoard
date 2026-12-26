@@ -21,6 +21,10 @@ function authorization(db,resolver){
   return {uid}
  }
 }
+// Only forward Discord asset hashes. The desktop builds its own CDN URLs.
+function guildImage(hash){
+ return typeof hash==='string'&&/^(?:a_)?[a-f0-9]{32}$/i.test(hash)?hash:undefined
+}
 function stereo(pcm){
  const out=Buffer.alloc(pcm.length*4)
  for(let i=0;i<pcm.length;i+=2){
@@ -72,7 +76,11 @@ function playback(bot,voice=V,db=new (require('node:sqlite').DatabaseSync)(':mem
   if(!bot.isReady())return {error:'offline'}
   if(m.op==='connect'){
    const {found,reason}=inspect(uid)
-   return {reason,channels:found.map(c=>({id:c.id,deafened:!!c.guild.voiceStates.cache.get(uid)?.selfDeaf,guild:c.guildId,server:c.guild.name,channel:c.name,name:c.guild.name+' / '+c.name}))}
+   return {reason,channels:found.map(c=>({
+    id:c.id,deafened:!!c.guild.voiceStates.cache.get(uid)?.selfDeaf,
+    guild:c.guildId,server:c.guild.name,channel:c.name,name:c.guild.name+' / '+c.name,
+    icon:guildImage(c.guild.icon),banner:guildImage(c.guild.banner)
+   }))}
   }
   const level=Math.max(0,Math.min(1,Number(m.volume)||0))
   if(['stop','leave','volume'].includes(m.op)){

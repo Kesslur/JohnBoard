@@ -1,5 +1,6 @@
 let destination=null,volumeDelay
 function voiceStatus(){
+ serverArt(destination)
  el('voice').classList.toggle('live',!!destination)
  el('voice').title=destination?'Playing to '+destination.name:'Play into your Discord voice channel'
  el('voice').querySelector('b').textContent=destination?destination.name:'Discord voice'

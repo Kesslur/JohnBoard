@@ -80,7 +80,10 @@ function more(){
 onscroll=()=>{if(limit<shown.length&&grid.getBoundingClientRect().bottom<innerHeight+300)more()}
 function status(){
  const a=data.items.find(x=>x.id===current)
- el('status').innerHTML='<span>'+icon(a?.icon||'audio-lines')+'</span><b>'+esc(a?(previewing?'Preview · ':'Discord · ')+a.name:destination?'Ready for Discord':'Choose a Discord channel')+'</b>'
+ const label=a?(previewing?'Preview · ':'Discord · ')+a.name:destination?'Ready for Discord':'No channel'
+ const indicator=el('status')
+ indicator.title=a||destination?label:'Choose a Discord channel'
+ indicator.innerHTML='<span>'+icon(a?.icon||'audio-lines')+'</span><b>'+esc(label)+'</b>'
  document.querySelectorAll('article.playing,#a'+(current||'none')).forEach(node=>{
  const on=node.id==='a'+current;node.classList.toggle('playing',on);node.querySelector('.play').innerHTML=icon(on&&!previewing?'square':'play');node.querySelector('.preview').innerHTML=icon(on&&previewing?'square':'headphones')
  })
@@ -114,7 +117,12 @@ async function play(a,preview=false){
  }catch(e){if(n===serial){stop(false);throw e}}
 }
 el('stop').onclick=()=>stop()
-volume.oninput=()=>{if(destination){clearTimeout(volumeDelay);volumeDelay=setTimeout(()=>api('voice/volume',{volume:volume.value/100}),80)}el('mute').innerHTML=icon(+volume.value?'volume-2':'volume-x');draw()}
+volume.oninput=()=>{
+ if(destination){clearTimeout(volumeDelay);volumeDelay=setTimeout(()=>api('voice/volume',{volume:volume.value/100}),80)}
+ const mute=el('mute')
+ mute.innerHTML=icon(+volume.value?'volume-2':'volume-x')
+ mute.title=+volume.value?'Mute Discord clips':'Unmute Discord clips'
+ mute.setAttribute('aria-label',mute.title);draw()}
 el('mute').onclick=()=>{volume.value=+volume.value?0:70;volume.oninput()}
 query.oninput=sort.onchange=()=>{scrollTo(0,0);render()}
 onkeydown=e=>{if(dlg.open)return;if(e.key==='Escape'){stop();$('aside').classList.remove('open')}if(e.key==='/'&&document.activeElement!==query){e.preventDefault();query.focus()}}

@@ -38,8 +38,17 @@ async function test(){
  const impostor=client(keys.publicKey.toString('hex'),DHT.keyPair(),node())
  assert((await impostor.request({uid,op:'connect',proof})).relink)
  assert((await send('connect',{proof,uid:'123456789012345679'})).relink)
- assert.equal((await send('connect',{proof})).channels[0].id,'88')
- assert.equal((await send('connect')).channels[0].id,'88')
+ const room=(await send('connect',{proof})).channels[0]
+ assert.deepEqual(room,{id:'88',deafened:false,guild:'55',server:'Board',channel:'Lobby',name:'Board / Lobby'})
+ g.icon='1234567890abcdef'.repeat(2)
+ g.banner='a_'+'fedcba0987654321'.repeat(2)
+ assert.deepEqual((await send('connect')).channels,[{...room,icon:g.icon,banner:g.banner}])
+ g.banner=null
+ assert.deepEqual((await handle(uid,{op:'connect'},{})).channels,[{...room,icon:g.icon,banner:undefined}])
+ g.icon='https://example.invalid/image.png';g.banner='../'+g.icon
+ assert.deepEqual((await handle(uid,{op:'connect'},{})).channels,[{...room,icon:undefined,banner:undefined}])
+ g.icon=null;g.banner='fedcba0987654321'.repeat(2)
+ assert.deepEqual((await handle(uid,{op:'connect'},{})).channels,[{...room,icon:undefined,banner:g.banner}])
  assert((await send('connect',{uid:'123456789012345679'})).relink)
  assert.equal((await send('play',{channel:'77'})).error,'channel')
  const audio=require('./storage').encode(Buffer.alloc(48000)).toString('base64')
@@ -94,6 +103,6 @@ async function test(){
  await new Promise(resolve=>setTimeout(resolve,1050))
  db.exec('update voice_logins set expires=0')
  assert((await send('connect')).relink)
- console.log('Signed login, device binding, playback, isolation and expiry passed',encoded)
+ console.log('Signed login, device binding, guild art, playback, isolation and expiry passed',encoded)
 }
 test().then(()=>process.exit(0),e=>{console.error(e);process.exit(1)})

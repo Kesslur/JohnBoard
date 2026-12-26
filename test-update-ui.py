@@ -16,7 +16,7 @@ try:
         page.on('pageerror', lambda error: errors.append(str(error)))
         page.add_init_script('''window.messages = []
             window.chrome.webview = {
-              addEventListener(kind, handler) { window.notify = state=>handler({data:'update|'+state+'|1.3.2|1.4.0'}) },
+              addEventListener(kind, handler) { window.notify = state=>handler({data:'update|'+state+'|1.3.3|1.4.0'}) },
               postMessage(msg) {
                 window.messages.push(msg)
                 if(msg==='updates:status')window.notify('idle')
@@ -25,10 +25,11 @@ try:
             }''')
         page.goto(url)
         page.click('#cancel')
+        assert page.locator('#status b').evaluate('el=>el.scrollWidth<=el.clientWidth')
         button = page.locator('#checkUpdates')
         status = page.locator('#updateStatus')
         expect(button).to_have_text('Check for updates')
-        expect(status).to_have_text('v1.3.2')
+        expect(status).to_have_text('v1.3.3')
         button.click()
         expect(button).to_be_disabled()
         assert page.evaluate('window.messages') == ['updates:status', 'updates:check']
@@ -48,7 +49,7 @@ try:
         page.evaluate("notify('ready')")
         expect(button).to_have_text('Restart to update')
         expect(status).to_contain_text('1.4.0')
-        assert page.evaluate("document.querySelector('#updates').getBoundingClientRect().bottom<=document.querySelector('footer').getBoundingClientRect().top")
+        assert page.evaluate("!document.querySelector('footer') && document.querySelector('#updates').getBoundingClientRect().bottom<=innerHeight")
         button.click()
         assert page.evaluate("messages.filter(m=>m==='updates:check').length") == 2
         assert not errors, errors

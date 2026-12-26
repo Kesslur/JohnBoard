@@ -15,6 +15,12 @@ See [Windows host setup](HOST.md) for the separate automatic background service.
 
 The bot joins deafened on first play. One channel per server at a time. The private host must be online. Voice mode sends your Discord user ID and chosen clip over an encrypted peer connection to the bot host. It can see your network address. During sign-in the pinned host verifies a signed Discord ID token bound to this device. API access and refresh tokens stay on your PC. Sign out to remove the local voice credential.
 
+## Playback and server artwork
+
+The playback controls stay beside search as you scroll. Narrow windows put the player just below search. Use Stop or Esc to stop playback. The volume slider and Mute control the sound sent to Discord.
+
+With desktop and host v1.3.3 or newer, opening a server shows its icon and banner in the library header. The host includes available image hashes with eligible channels. The desktop loads the selected server’s images from [Discord’s CDN](https://docs.discord.com/developers/reference#image-formatting). The waveform stays visible on personal boards and whenever a banner is unavailable. Reopen the channel to refresh its artwork after a host update.
+
 ## Share sounds
 
 1. Open Boards and choose Create board. Send the private code only to trusted friends. Anyone with the code can join, download, redistribute and add sounds. Direct connections can reveal network addresses.
