@@ -73,9 +73,14 @@ with sync_playwright() as pw:
   page.wait_for_selector('a.invite')
   assert page.locator('#botSecret').count()==0
   assert 'client_id=1584252580127711346' in page.locator('a.invite').get_attribute('href')
-  page.route('**/api/voice/connect',lambda route:route.fulfill(json={'id':'123','name':'Test bot','channels':[{'name':'Studio','id':'88'}]}))
+  page.route('**/api/voice/connect',lambda route:route.fulfill(json={'id':'123','name':'Test bot','channels':[{'name':'Studio','id':'88','server':'BPD','channel':'Vice City'}]}))
   page.route('**/api/voice/play/**',lambda route:route.fulfill(status=200,body='OK'))
   page.evaluate("window.dispatchEvent(new Event('focus'))")
+  page.wait_for_selector('[data-room]')
+  page.set_viewport_size(dict(width=1280,height=820))
+  page.locator('dialog').screenshot(path='picker-check.png')
+  joins=[]
+  page.on('request',lambda r:joins.append(1) if '/voice/join' in r.url else None)
   page.click('[data-room]')
   page.wait_for_function("data.board==='88' && !dlg.open")
   assert page.evaluate('data.items.length')==0
@@ -85,6 +90,7 @@ with sync_playwright() as pw:
   page.wait_for_selector('[data-fav].fav')
   page.evaluate('reload()')
   assert page.evaluate('data.items[0].fav')==1
+  assert not joins
   with page.expect_request('**/api/voice/play/**') as sent:
    page.click('.play')
   assert sent.value.post_data_json['channel']=='88'

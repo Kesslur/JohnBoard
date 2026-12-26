@@ -61,3 +61,25 @@ dialog p{color:#cbc6e8}
 #rooms small{display:block;font-size:11px;margin-bottom:4px}
 #rooms svg{color:#89ffe2;flex:none}
 [hidden]{display:none!important}
+
+dialog:has(#rooms){padding:22px;width:min(422px,94vw);background:linear-gradient(135deg,#20183c,#121125 65%);border:1px solid #423961;border-radius:20px}
+dialog:has(#rooms) h2{font-size:19px;letter-spacing:-.4px;margin:0 36px 18px 0;gap:10px}
+dialog:has(#rooms) h2:before{width:32px;height:32px}
+dialog:has(#rooms) #actions{margin:0}
+dialog:has(#rooms) #cancel{position:absolute;right:18px;top:21px;padding:7px;color:#b9b4d2;border-radius:50%}
+dialog:has(#rooms) #personal{margin-top:12px}
+#body #rooms{margin:0}
+#body #rooms button{display:flex;margin:0;padding:14px;gap:12px;line-height:1.25;background:#2a2248;border:1px solid #544378;border-radius:13px}
+#body #rooms button:hover,#body #rooms button:focus-visible{background:#352959;border-color:#ac89ff}
+#rooms .roomIcon{display:grid;place-items:center;width:40px;height:40px;border-radius:12px;background:#433365}
+#rooms .roomIcon svg{width:21px;height:21px;color:#ccb4ff}
+#rooms span{display:grid;min-width:0;gap:3px}
+#rooms span small,#rooms strong{margin:0;display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+#rooms span small{font-size:11px;color:#c0b4df}
+#rooms strong{font-size:16px;color:white;height:auto;padding:0;letter-spacing:0}
+#rooms button b{background:#83f1d5;color:#072e31;border-radius:9px;padding:9px 17px;font-size:14px}
+.voiceTools,.voiceTools span{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.voiceTools{margin-top:15px;font-size:12px;color:#bcb6d1}
+.voiceTools span{margin-right:auto}
+.voiceTools svg{width:16px;height:16px;color:#80ecd5}
+#body .voiceTools button{margin:0}

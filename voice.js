@@ -73,10 +73,10 @@ function install({app,db,q,get}){
    if(op==='stop'||op==='volume')return s.sendStatus(200)
    if(op==='connect'){
     if(!reply||reply.error==='offline')return s.json({...info,offline:true,reason:reply?'The voice host is connected but Discord is not ready. Try again shortly.':remote.reason()})
-    if(Array.isArray(reply.channels))return s.json({...info,channels:reply.channels})
+    if(Array.isArray(reply.channels))return s.json({...info,reason:reply.reason,channels:reply.channels})
    }
    if(!reply)return s.status(503).send(remote.reason())
-   if(reply.error)return s.status(409).send(({busy:'Bot busy in another channel.',channel:'Join the channel and unmute, then refresh Discord voice.',rate:'Please wait before trying again.'})[reply.error]||'Voice playback failed. Check bot permissions.')
+   if(reply.error)return s.status(409).send(({deafened:'Undeafen in Discord to play. Your microphone can stay muted.',busy:'Bot busy in another channel.',channel:'Check Discord voice for channel availability.',rate:'Please wait before trying again.'})[reply.error]||'Voice playback failed. Check bot permissions.')
    s.sendStatus(200)
   }catch(e){if(op==='connect')return s.json({...info,offline:true,reason:e.message==='Windows credential storage unavailable'?'Windows could not open the device credentials. Check your Windows profile.':'Voice setup failed on this PC. Restart JohnBoard and retry.'});s.status(503).send('Voice service unavailable.')}
  })
@@ -93,7 +93,7 @@ function install({app,db,q,get}){
   r.call=async(op,fields={})=>{
    const result=await remote?.request({uid:r.uid,channel:r.query.room,op,...fields})
    if(!result||result.error||result.relink||result.pair){
-    const reason=result?.relink?'Link Discord again.':({channel:'Rejoin your voice channel and unmute.',denied:'Only the uploader can change this sound.',full:'Server library full.',disk:'Host storage is low.',missing:'Sound removed.'})[result?.error]||'Cannot reach the server library.'
+    const reason=result?.relink?'Link Discord again.':({channel:'Check Discord voice for channel availability.',denied:'Only the uploader can change this sound.',full:'Server library full.',disk:'Host storage is low.',missing:'Sound removed.'})[result?.error]||'Cannot reach the server library.'
     throw Object.assign(Error(reason),{shared:true})
    }
    return result

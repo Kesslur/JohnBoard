@@ -4,13 +4,15 @@ const {serve,client}=require('./wire'),{authorization,playback}=require('./host'
 const uid='123456789012345678'
 async function test(){
  const bot=new EventEmitter(),db=new (require('node:sqlite').DatabaseSync)(':memory:')
- let encoded=0,stopped=0
+ let joins=0,encoded=0,stopped=0
  const g={id:'55',name:'Board',voiceStates:{cache:new Map()}}
  const c={guild:g,guildId:'55',id:'88',name:'Lobby',type:D.ChannelType.GuildVoice,joinable:true,speakable:true,permissionsFor:()=>({has:()=>true})}
  g.voiceStates.cache.set(uid,{channelId:'88',channel:c})
  bot.guilds={cache:new D.Collection([['55',g]])}
+ bot.user={id:'99'}
  bot.isReady=()=>true
  const mock={...V,joinVoiceChannel:opts=>{
+  joins++
   assert.equal(opts.channelId,'88');assert.equal(opts.selfDeaf,true);assert.equal(opts.selfMute,false)
   return Object.assign(new EventEmitter(),{state:{status:'ready'},subscribe(){},destroy(){}})
  },createAudioPlayer:()=>Object.assign(new EventEmitter(),{stop(){stopped++},play(resource){this.done=(async()=>{for await(const packet of resource.playStream){assert(packet.length);encoded++}})()}}),entersState:async o=>o.done}
@@ -45,10 +47,28 @@ async function test(){
  assert((await send('upload',{channel:'88',name:'Chime',tags:'game',audio})).saved)
  const {items}=await send('catalog',{channel:'88'})
  assert.equal(items[0].name,'Chime')
+ assert((await send('preview',{channel:'88',id:items[0].id})).audio)
+ assert.equal(joins,0)
  assert(!(await send('play',{channel:'88',volume:.7,clip:items[0].id})).error)
  const second='333333333333333333'
  assert.equal((await handle(second,{op:'catalog',channel:'88'},{})).error,'channel')
  g.voiceStates.cache.set(second,{channelId:'88',channel:c})
+ const state=g.voiceStates.cache.get(second)
+ state.selfMute=true
+ assert.equal((await handle(second,{op:'connect'},{})).channels.length,1)
+ state.selfDeaf=true
+ assert.equal((await handle(second,{op:'connect'},{})).channels[0].deafened,true)
+ assert.equal((await handle(second,{op:'play',channel:'88'},{})).error,'deafened')
+ assert.equal((await handle(second,{op:'catalog',channel:'88'},{})).items.length,1)
+ state.selfDeaf=false
+ state.serverMute=true
+ assert.equal((await handle(second,{op:'connect'},{})).channels.length,0)
+ state.serverMute=false
+ c.full=true;c.joinable=false
+ assert.match((await handle(second,{op:'connect'},{})).reason,/full/)
+ g.voiceStates.cache.set('99',{channelId:'88'})
+ assert.equal((await handle(second,{op:'connect'},{})).channels.length,1)
+ c.full=false;c.joinable=true
  const peerItems=(await handle(second,{op:'catalog',channel:'88'},{})).items
  assert.equal(peerItems[0].editable,0)
  assert.equal(peerItems[0].id,items[0].id)
@@ -64,6 +84,7 @@ async function test(){
  assert.equal(read.run('56',uid,{op:'catalog'}).items.length,0)
  assert.equal(read.run('56',uid,{op:'preview',id:shared.id}).error,'missing')
  assert(read.run('55',uid,{op:'remove',id:shared.id}).saved)
+ assert.equal(joins,1)
  assert(encoded>=50)
  const other=connect()
  await other.request({op:'stop',uid})

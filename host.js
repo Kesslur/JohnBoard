@@ -32,10 +32,29 @@ function stereo(pcm){
 function playback(bot,voice=V,db=new (require('node:sqlite').DatabaseSync)(':memory:')){
  const library=require('./storage').serverLibrary(db)
  const active=new Map(),recent=new Map()
- function channels(uid){
-  return bot.guilds.cache.map(g=>g.voiceStates.cache.get(uid))
-   .filter(v=>v&&!v.serverMute&&!v.selfMute&&!v.selfDeaf)
-   .map(v=>v.channel).filter(c=>c?.type===D.ChannelType.GuildVoice&&c.joinable&&c.speakable&&c.permissionsFor(uid)?.has(D.PermissionFlagsBits.Speak))
+ function inspect(uid){
+  const found=[]
+  let reason='Join a regular voice channel using your linked Discord account in a server with JohnBoard.'
+  for(const g of bot.guilds.cache.values()){
+   const v=g.voiceStates.cache.get(uid)
+   if(!v?.channelId)continue
+   const c=v.channel,me=g.voiceStates.cache.get(bot.user?.id)
+   const here=me?.channelId===v.channelId
+   if(v.serverMute||v.serverDeaf)reason='A server moderator has muted or deafened you.'
+   else if(!c)reason='JohnBoard needs View Channel for your voice channel.'
+   else if(c.type!==D.ChannelType.GuildVoice)reason='Choose a regular voice channel instead of a Stage.'
+   else if(!c.permissionsFor(uid)?.has(D.PermissionFlagsBits.Speak))reason='Your Discord role needs Speak in this channel.'
+   else if(here&&me.serverMute)reason='JohnBoard is server muted. Ask a moderator to unmute it.'
+   else if(!c.speakable)reason='JohnBoard needs Speak in this channel.'
+   else if(!c.joinable&&!(here&&c.full&&c.permissionsFor(bot.user.id)?.has([D.PermissionFlagsBits.ViewChannel,D.PermissionFlagsBits.Connect])))reason=c.full?'Your channel is full. Free a slot for JohnBoard.':'JohnBoard needs View Channel and Connect in this channel.'
+   else found.push(c)
+  }
+  return {found,reason:found.length?undefined:reason}
+ }
+ function channels(uid){return inspect(uid).found}
+ function keepAlive(a){
+  clearTimeout(a.timer)
+  a.timer=setTimeout(()=>end(a),90000)
  }
  function end(a){
   if(active.get(a.c.guildId)!==a)return
@@ -46,12 +65,15 @@ function playback(bot,voice=V,db=new (require('node:sqlite').DatabaseSync)(':mem
  bot.on('voiceStateUpdate',(old,v)=>{
   const a=active.get(v.guild.id)
   if(!a)return
-  if((v.id===a.uid&&!channels(a.uid).includes(a.c))||
+  if((v.id===a.uid&&!channels(a.uid).some(x=>x.id===a.c.id))||
      (v.id===bot.user.id&&(v.serverMute||v.channelId!==a.c.id)))end(a)
  })
  const handle=async(uid,m,session)=>{
   if(!bot.isReady())return {error:'offline'}
-  if(m.op==='connect')return {channels:channels(uid).map(c=>({id:c.id,guild:c.guildId,server:c.guild.name,channel:c.name,name:c.guild.name+' / '+c.name}))}
+  if(m.op==='connect'){
+   const {found,reason}=inspect(uid)
+   return {reason,channels:found.map(c=>({id:c.id,deafened:!!c.guild.voiceStates.cache.get(uid)?.selfDeaf,guild:c.guildId,server:c.guild.name,channel:c.name,name:c.guild.name+' / '+c.name}))}
+  }
   const level=Math.max(0,Math.min(1,Number(m.volume)||0))
   if(['stop','leave','volume'].includes(m.op)){
    for(const a of active.values())if(a.session===session&&a.uid===uid){
@@ -63,21 +85,17 @@ function playback(bot,voice=V,db=new (require('node:sqlite').DatabaseSync)(':mem
   }
   const c=channels(uid).find(c=>c.id===m.channel)
   if(!c)return {error:'channel'}
-  if(m.op!=='join'&&m.op!=='play')return library.run(c.guildId,uid,m)
-  if(m.op==='play'){
+  if(m.op==='play'&&c.guild.voiceStates.cache.get(uid)?.selfDeaf)return {error:'deafened'}
+  // Older desktops send join when opening a library. Acknowledge without joining.
+  if(m.op==='join')return {joined:true}
+  if(m.op!=='play')return library.run(c.guildId,uid,m)
   if(Date.now()-(recent.get(uid)||0)<350)return {error:'rate'}
   recent.set(uid,Date.now())
   setTimeout(()=>{if(Date.now()-recent.get(uid)>=350)recent.delete(uid)},2000).unref()
-  }
   let a=active.get(c.guildId)
-  if(a&&a.c===c&&m.op==='join'){
-   await voice.entersState(a.conn,voice.VoiceConnectionStatus.Ready,12000)
-   return active.get(c.guildId)===a&&channels(uid).includes(c)?{joined:true}:{error:'channel'}
-  }
-  if(a&&a.c!==c)return {error:'busy'}
+  if(a&&a.c.id!==c.id)return {error:'busy'}
   if(!a&&active.size>=12)return {error:'busy'}
   let pcm
-  if(m.op==='play'){
   if(m.clip){
    const packets=library.read(c.guildId,String(m.clip))
    if(!packets)return {error:'missing'}
@@ -85,7 +103,7 @@ function playback(bot,voice=V,db=new (require('node:sqlite').DatabaseSync)(':mem
   }else{
   if(typeof m.audio!=='string'||m.audio.length>800000)return {error:'audio'}
   pcm=decode(Buffer.from(m.audio,'base64'))
-  }}
+  }
   if(!a){
    const player=voice.createAudioPlayer()
    const conn=voice.joinVoiceChannel({guildId:c.guildId,channelId:c.id,adapterCreator:c.guild.voiceAdapterCreator,selfDeaf:true,selfMute:false})
@@ -98,12 +116,12 @@ function playback(bot,voice=V,db=new (require('node:sqlite').DatabaseSync)(':mem
   }
   const request=a.request=Symbol()
   a.uid=uid;a.session=session
-  clearTimeout(a.timer);a.timer=setTimeout(()=>end(a),90000)
+  keepAlive(a)
   try{
    await voice.entersState(a.conn,voice.VoiceConnectionStatus.Ready,12000)
    if(active.get(c.guildId)!==a||a.request!==request)return {error:'cancelled'}
-   if(!channels(uid).includes(c)){end(a);return {error:'channel'}}
-   if(m.op==='join')return {joined:true}
+   if(!channels(uid).some(x=>x.id===c.id)){end(a);return {error:'channel'}}
+   if(c.guild.voiceStates.cache.get(uid)?.selfDeaf)return {error:'deafened'}
    const resource=voice.createAudioResource(Readable.from([stereo(pcm)]),{inputType:voice.StreamType.Raw,inlineVolume:true})
    resource.volume.setVolume(level)
    a.resource=resource;a.player.play(resource)

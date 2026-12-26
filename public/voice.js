@@ -6,11 +6,18 @@ function voiceStatus(){
 }
 function chooseVoice(info){
  const url='https://discord.com/oauth2/authorize?client_id='+encodeURIComponent(info.id)+'&scope=bot&permissions=3146752'
- const message=info.offline?esc(info.reason||'Cannot reach the voice host. Check the host service and retry.'):info.channels.length?'Connect the bot and open your server’s shared sounds.':'Checking automatically. Join a server voice channel and unmute. JohnBoard needs View Channel, Connect and Speak.'
- modal('Choose a voice channel','<p>'+message+'</p><a class=invite target=_blank rel=noopener href="'+url+'">Invite JohnBoard ↗</a><button type=button id=refreshVoice>'+(info.relink?'Link Discord':'Refresh')+'</button><div id=rooms>'+info.channels.map((c,i)=>'<button type=button data-room="'+i+'">'+icon('volume-2')+'<span><small>'+esc(c.server||'Discord')+'</small>'+esc(c.channel||c.name)+'</span>'+icon('chevron-right')+'</button>').join('')+'</div><p>JohnBoard joins deafened. Listeners only need Discord.</p>')
- if(info.channels.length||info.relink)$('dialog .invite').hidden=true
+ const ready=info.channels.length&&!info.offline
+ const note=info.channels.some(c=>c.deafened)?'Undeafen to play. Browsing is available.':'The bot joins deafened on first play'
+ const rows=info.channels.map((c,i)=>{
+  return '<button type=button data-room="'+i+'"><i class=roomIcon>'+icon('volume-2')+'</i><span><small>'+esc(c.server||'Discord')+'</small><strong>'+esc(c.channel||c.name)+'</strong></span><b>Open</b></button>'
+ }).join('')
+ const help=ready?'':'<p>'+esc(info.reason||'Join voice and unmute in Discord. Check that JohnBoard can view, connect and speak in the channel.')+'</p>'
+ modal('Discord voice',help+'<div id=rooms>'+rows+'</div><div class=voiceTools><span>'+icon('shield-check')+note+'</span><a class=invite target=_blank rel=noopener href="'+url+'">Invite JohnBoard ↗</a><button type=button id=refreshVoice>'+(info.relink?'Link Discord':'Refresh')+'</button></div>')
+ el('cancel').innerHTML=icon('x')
+ el('cancel').setAttribute('aria-label','Close')
+ if(info.channels.length||info.relink||info.reason&&!info.reason.includes('server with JohnBoard'))$('dialog .invite').hidden=true
  if(info.channels.length&&!info.offline)el('refreshVoice').hidden=true
- if(info.relink){el('refreshVoice').classList.add('primary');el('cancel').textContent='Personal library'}
+ if(info.relink){el('refreshVoice').classList.add('primary');el('cancel').title='Personal library'}
  if(destination){
   el('actions').insertAdjacentHTML('afterbegin','<button type=button id=personal>Personal library</button>')
   el('personal').onclick=()=>{sessionStorage.setItem('personalOnce','1');location.reload()}
@@ -22,11 +29,10 @@ function chooseVoice(info){
   const target=info.channels[b.dataset.room]
   voicePoll?.cancel()
   const prior=destination
-  modal('Connecting to '+target.name,'<p>Joining voice and loading shared sounds…</p>')
+  modal('Opening '+target.name,'<p>Loading shared sounds…</p>')
   el('cancel').disabled=true
   try{
    await stop()
-   await api('voice/join',{channel:target.id})
    while(loading)await new Promise(resolve=>setTimeout(resolve,50))
    destination=target
    selected=[];view=0;query.value='';sort.selectedIndex=0
@@ -86,7 +92,7 @@ async function playDiscord(a,n){
  const target=destination
  const send=()=>api('voice/play/'+a.id,{channel:target.id,volume:volume.value/100})
  try{await send()}catch(e){
-  if(n===serial)openVoice()
+  if(n===serial&&!e.message.startsWith('Undeafen'))openVoice()
   throw e
  }
  if(n===serial)timer=setTimeout(()=>stop(false),a.duration*1000+150)

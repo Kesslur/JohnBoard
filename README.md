@@ -9,11 +9,11 @@ See [Windows host setup](HOST.md) for the separate automatic background service.
 ## Play in Discord voice
 
 1. Install version 1.3 or newer on the bot host and desktop. A server manager invites JohnBoard once with View Channel, Connect and Speak.
-2. Link Discord and join a normal server voice channel in Discord. Unmute and choose the server and channel shown in JohnBoard. The bot joins deafened immediately and leaves after 90 seconds of inactivity. Playing a clip reconnects it.
+2. Link Discord and join a normal server voice channel in Discord. Unmute and choose the server and channel shown in JohnBoard. The bot joins deafened on first play and leaves after 90 seconds without playback. Playing a clip reconnects it.
 3. Upload sounds to share them with JohnBoard users in that server. The host stores up to 1,000 clips per server. All eligible voice channels in a server share one library. Only uploaders can edit or remove their clips. Stars and recent plays stay on your device. Headphones preview privately.
 4. Close the picker for your private library and existing peer boards. Personal clips stay private. Upload files while a server is selected to share them.
 
-The bot joins deafened. One channel per server at a time. The private host must be online. Voice mode sends your Discord user ID and chosen clip over an encrypted peer connection to the bot host. It can see your network address. During sign-in the pinned host verifies a signed Discord ID token bound to this device. API access and refresh tokens stay on your PC. Sign out to remove the local voice credential.
+The bot joins deafened on first play. One channel per server at a time. The private host must be online. Voice mode sends your Discord user ID and chosen clip over an encrypted peer connection to the bot host. It can see your network address. During sign-in the pinned host verifies a signed Discord ID token bound to this device. API access and refresh tokens stay on your PC. Sign out to remove the local voice credential.
 
 ## Share sounds
 

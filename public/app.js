@@ -171,9 +171,9 @@ el('add').onclick=()=>{
  if(!dlg.open)break
  el('progress').textContent='Importing '+(i+1)+' of '+files.length
  try{
- if(file.size>15000000)throw Error()
+ if(file.size>15000000)throw Error('Maximum file size is 15 MB.')
  const buf=await ctx.decodeAudioData(await file.arrayBuffer())
- if(buf.duration>30)throw Error()
+ if(buf.duration>30)throw Error('Maximum clip length is 30 seconds.')
  const off=new OfflineAudioContext(1,Math.round(buf.duration*24000),24000),s=off.createBufferSource()
  s.buffer=buf;s.connect(off.destination);s.start()
  const pcm=Int16Array.from((await off.startRendering()).getChannelData(0),x=>32767*Math.max(-1,Math.min(1,x)))
