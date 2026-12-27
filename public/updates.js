@@ -32,9 +32,9 @@
   const problem=start.disabled?'Windows startup settings are unavailable.':
    error==='startup'?'Couldn’t save Start with Windows. Try again.':
    error==='updates'?'Couldn’t save the update setting. Try again.':''
-  preferenceStatus.hidden=false
+  preferenceStatus.hidden=!problem
   preferenceStatus.classList.toggle('error',!!problem)
-  preferenceStatus.textContent=problem||'Changes are saved automatically.'
+  preferenceStatus.textContent=problem
  }
  function windowState(state){
   const maximized=state==='maximized'

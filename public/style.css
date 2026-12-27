@@ -85,7 +85,8 @@ html.settingsOpen{overflow:hidden}
 #account{max-width:72%}
 #done:enabled:hover,#account:enabled:hover,#checkUpdates:enabled:hover{background:#40435a}
 #startupRow{padding-bottom:var(--gap);margin-bottom:var(--gap);border-bottom:1px solid var(--rule)}
-#artInfo,#updates,#preferenceStatus{padding-top:var(--gap);margin-top:var(--gap);border-top:1px solid var(--rule)}
+#artInfo,#updates{padding-top:var(--gap);margin-top:var(--gap);border-top:1px solid var(--rule)}
+#preferenceStatus{margin-top:var(--gap)}
 #preferences #refreshArt{color:var(--accent);padding:6px 9px}
 #refreshArt svg{height:16px;width:16px}
 #usage{margin-top:12px}
