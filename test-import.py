@@ -1,9 +1,10 @@
-"""Use the real file picker flow with in-memory libraries and an offline host."""
+"""Exercise the file picker and operating-system file drops on isolated libraries."""
 import io
 import os
 from pathlib import Path
 import struct
 import subprocess
+from tempfile import TemporaryDirectory
 from urllib.parse import parse_qs, urlsplit
 import wave
 from playwright.sync_api import expect, sync_playwright
@@ -35,6 +36,35 @@ def upload(page, files, name='', tags=''):
     page.wait_for_function("!dlg.open || !!document.querySelector('#importReport')")
 
 
+def drop(page, files, target='#add', cancel=False, during=None):
+    """The browser builds the FileList from actual temporary files."""
+    session = page.context.new_cdp_session(page)
+    try:
+        with TemporaryDirectory(prefix='JohnBoardDrop-') as temp:
+            paths = []
+            for file in files:
+                path = Path(temp) / file['name']
+                path.write_bytes(file['buffer'])
+                paths.append(str(path))
+            box = page.locator(target)
+            box.scroll_into_view_if_needed()
+            bounds = box.bounding_box()
+            event = dict(x=bounds['x']+bounds['width']/2, y=bounds['y']+bounds['height']/2,
+                         data=dict(items=[], files=paths, dragOperationsMask=1))
+            for phase in ['dragEnter', 'dragOver']:
+                session.send('Input.dispatchDragEvent', dict(event, type=phase))
+            if target == '#add' or target.startswith('#add '):
+                expect(page.locator('#dropTitle')).to_contain_text('Release')
+                expect(page.locator('#dropHint')).to_have_text(page.locator('h1').inner_text())
+            session.send('Input.dispatchDragEvent', dict(event, type='dragCancel' if cancel else 'drop'))
+            expect(page.locator('#dropTitle')).to_have_text('Drop sounds here')
+            if during:
+                during(page)
+            page.wait_for_function("!importJob")
+    finally:
+        session.detach()
+
+
 def login(page):
     loc = page.request.get(base + '/login', max_redirects=0).headers['location']
     state = parse_qs(urlsplit(loc).query)['state'][0]
@@ -61,6 +91,9 @@ try:
         copy = clip('Different name.wav', extra=True)
         other = clip('Original.wav', polarity=-1)
         broken = dict(name='Bad file.wav', mimeType='audio/wav', buffer=b'invalid')
+        drop(page, [original], target='#empty')
+        drop(page, [original], cancel=True)
+        assert page.url.startswith(base) and not page.evaluate('dlg.open||data.items.length')
         upload(page, [original], 'First clip', 'keep this')
         expect(page.locator('article')).to_have_count(1)
         page.click('[data-fav]')
@@ -85,6 +118,37 @@ try:
         expect(page.locator('dialog #cancel')).to_be_in_viewport()
         assert page.evaluate('dlg.scrollWidth<=dlg.clientWidth')
         page.click('#cancel')
+        page.click('#tagList [data-tag]')
+        drop(page, [clip('Bell.take 2.wav', 2), clip('Bounce & tap.wav', -2)], '#add #addLabel')
+        expect(page.locator('#toast')).to_have_text('2 sounds added.')
+        expect(page.locator('dialog')).to_be_hidden()
+        expect(page.locator('article')).to_have_count(4)
+        assert page.evaluate("data.items.filter(a=>!a.tags).map(a=>a.name).sort()") == [
+            'Bell.take 2', 'Bounce & tap', 'Original']
+        drop(page, [clip('Another name.wav', 2), broken, clip('New sound.wav', 3)])
+        expect(page.locator('.importCounts')).to_have_text('1 added · 1 duplicate skipped · 1 failed')
+        expect(page.locator('.duplicate')).to_contain_text('Bell.take 2')
+        expect(page.locator('.invalid')).to_contain_text('Bad file.wav')
+        page.click('#cancel')
+        assert not page.locator('.playing').count()
+        page.locator('#add').press('Enter')
+        expect(page.locator('#name')).to_be_visible()
+        expect(page.locator('#tags')).to_be_visible()
+        page.click('#cancel')
+        large = dict(name='Large.wav', buffer=bytes(15000001))
+        buf = io.BytesIO()
+        with wave.open(buf, 'wb') as wav:
+            wav.setparams((1, 2, 8000, 0, 'NONE', 'NONE'))
+            wav.writeframes(bytes(31*8000*2))
+        drop(page, [large, dict(name='Long.wav', buffer=buf.getvalue())])
+        expect(page.locator('#importReport')).to_contain_text('Maximum file size is 15 MB.')
+        expect(page.locator('#importReport')).to_contain_text('Maximum clip length is 30 seconds.')
+        page.click('#cancel')
+        page.evaluate("data.offline=true;status()")
+        expect(page.locator('#add')).to_be_disabled()
+        drop(page, [clip('Offline.wav', -3)], target='#uploadTarget')
+        assert page.evaluate('data.items.length') == 5
+        page.evaluate("data.offline=false;status()")
         page.route('**/api/voice/connect', lambda r: r.fulfill(json=dict(
             id='1', channels=[dict(id='88', guild='55', server='Example', channel='Lounge', name='Example / Lounge')])))
         login(page)
@@ -99,9 +163,43 @@ try:
         expect(page.locator('.importCounts')).to_have_text('0 added · 1 duplicate skipped')
         page.click('#cancel')
         assert page.evaluate('data.items.length') == 2
+        page.evaluate("destination.id='88'")
+        with page.expect_request('**/api/add?*') as request:
+            drop(page, [clip('Shared take.wav', 2)])
+        params = parse_qs(urlsplit(request.value.url).query, keep_blank_values=True)
+        assert params == dict(room=['88'], name=['Shared take'], tags=['']), params
+        expect(page.locator('#toast')).to_have_text('1 sound uploaded to Example.')
+        expect(page.locator('article')).to_have_count(3)
+        expect(page.locator('dialog')).to_be_hidden()
+        drop(page, [clip('Reupload.wav', 2, extra=True)])
+        expect(page.locator('.importCounts')).to_have_text('0 added · 1 duplicate skipped')
+        page.click('#cancel')
+        # Pause a real read until the test cancels it or switches libraries.
+        page.evaluate("""() => {
+          const read=File.prototype.arrayBuffer
+          File.prototype.arrayBuffer=async function(){
+            await new Promise(resolve=>window.resumeRead=resolve)
+            return read.call(this)
+          }
+        }""")
+        requests = []
+        page.on('request', lambda req: requests.append(req.url) if '/api/add?' in req.url else None)
+        def stop_import(page):
+            expect(page.locator('#dropCount')).to_have_text('Uploading 1 of 2')
+            expect(page.locator('#dropFilename')).to_have_text('First.wav')
+            page.click('#cancelDrop')
+            page.evaluate('resumeRead()')
+        batch = [clip('First.wav', 3), clip('Next.wav', -3)]
+        drop(page, batch, during=stop_import)
+        expect(page.locator('#toast')).to_contain_text('Import stopped.')
+        expect(page.locator('#add')).to_be_enabled()
+        drop(page, batch, during=lambda p: p.evaluate('destination=null;resumeRead()'))
+        expect(page.locator('#toast')).to_contain_text('Library changed')
+        assert not requests, requests
+        expect(page.locator('article')).to_have_count(3)
         assert not errors, errors
         browser.close()
-        print('Import UI, metadata, hidden matches, mixed batches, server and legacy checks passed.')
+        print('Picker, file drops, metadata, hidden matches, mixed batches, server and legacy checks passed.')
 finally:
     server.terminate()
     server.wait()

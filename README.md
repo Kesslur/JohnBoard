@@ -21,6 +21,12 @@ JohnBoard leaves automatically when that first caller disconnects from Discord v
 
 One channel per server at a time. The private host must be online. Voice mode sends your Discord user ID and chosen clip over an encrypted peer connection to the bot host. It can see your network address. During sign-in the pinned host verifies a signed Discord ID token bound to this device. API access and refresh tokens stay on your PC. Sign out to remove the local voice credential.
 
+## Add sounds
+
+Drop one or more audio files onto **Drop sounds here** for an immediate import. The highlighted area shows which library will receive them. Each sound uses its filename without the extension and starts with no tags, even when you have a tag filter selected.
+
+Click anywhere in the same area to open the file picker and enter a name or tags before importing. Each file can be up to 30 seconds and 15 MB. **Cancel** stops the rest of a batch and keeps completed uploads.
+
 ## Duplicate checks
 
 JohnBoard skips audio that already matches a sound in the selected library, including other people's uploads to the same Discord server. The original sound keeps its name, tags, uploader and favorites. Different sounds can share a filename. The same sound can also be added to separate servers.
@@ -80,3 +86,5 @@ For older host installations, see the [one-time setup for manual checks](HOST.md
 1. Increase the three-part version in package.json, package-lock.json and the assembly attributes in Updates.cs. Keep release-public.xml unchanged.
 2. Build both apps with build.ps1 and build-host.ps1. Run python test-window.py for the isolated Windows frame test, python test-layout.py for the library and artwork, node test-call.cjs for the voice connection lifecycle and node test-voice.cjs for the bot. Run python host-pack.py followed by python pack.py and sign-release.ps1 on the signing PC. The non-exportable signing key belongs to the Windows account that created it. Losing the key requires a manual upgrade to establish a new signing key.
 3. Run test-updates.ps1. Create a draft GitHub release tagged vMAJOR.MINOR.PATCH with JohnBoard-Windows.zip, JohnBoard-Host-Windows.zip and both corresponding .zip.sig files. Verify all four assets and publish as the latest stable release. Repeat for Kesslur/JohnBoard-Desktop using only JohnBoard-Windows.zip and its signature. Never publish JohnBoard-Host-PRIVATE.zip.
+
+For a desktop-only update, skip the host build and packaging, use `./sign-release.ps1 -DesktopOnly` and publish just the desktop ZIP and signature on Kesslur/JohnBoard-Desktop. Keep the existing host release in place.

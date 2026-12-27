@@ -6,11 +6,13 @@ async function run(){
  assert(!newer('1.1.0','1.1.0'))
  assert(!newer('1.0.0','1.1.0'))
  assert(!newer('2.0.0-beta','1.1.0'))
- const version=require('./package.json').version
  for(const kind of ['desktop','host']){
   const job=fs.mkdtempSync(path.join(os.tmpdir(),'jb-test-'))
   try{
    const name=kind==='host'?'JohnBoard-Host-Windows.zip':'JohnBoard-Windows.zip'
+   // The public host feed stays on its last signed build for a desktop-only release.
+   const version=fs.readFileSync(name+'.sig','utf8').split('|',1)[0]
+   if(kind==='desktop')assert.equal(version,require('./package.json').version)
    const assets=[name,name+'.sig'].map(name=>({name,size:fs.statSync(name).size,state:'uploaded',browser_download_url:'https://github.com/Kesslur/'+(kind==='host'?'JohnBoard':'JohnBoard-Desktop')+'/releases/download/v'+version+'/'+name}))
    const feed='https://api.github.com/repos/Kesslur/'+(kind==='host'?'JohnBoard':'JohnBoard-Desktop')+'/releases/latest'
    const request=async url=>{

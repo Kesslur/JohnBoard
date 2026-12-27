@@ -218,6 +218,7 @@ partial class JohnBoard:Form {
  }
  async System.Threading.Tasks.Task AttachBrowser(string url,string profile){
    web=new WebView2();
+   web.AllowExternalDrop=true;
    web.DefaultBackgroundColor=BackColor;web.Dock=DockStyle.Fill;Controls.Add(web);
    var env=await CoreWebView2Environment.CreateAsync(null,profile,new CoreWebView2EnvironmentOptions("--autoplay-policy=no-user-gesture-required"));
    if(quitting)return;

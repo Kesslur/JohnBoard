@@ -1,8 +1,9 @@
 const $=s=>document.querySelector(s),el=id=>$('#'+id),icon=n=>'<i data-lucide="'+n+'"></i>',esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;'),colors=['#e28aff','#88eadb','#b499ff','#70cbff','#68e3be','#ff85d9'],draw=()=>lucide.createIcons()
 const discord='<svg viewBox="0 0 24 20" fill="currentColor"><path fill-rule="evenodd" d="M4 2L9 0l1 2h4l1-2 5 2q4 6 4 14l-6 3-1.5-2.5 2.5-1.4Q12 18 5 15l2.5 1.5L6 19l-6-3Q0 8 4 2M6 10a2 2.4 0 1 0 4 0 2 2.4 0 1 0-4 0M14 10a2 2.4 0 1 0 4 0 2 2.4 0 1 0-4 0"/></svg>'
 let data,guest,view=0,selected=[],tags=[],current,ctx,source,previewing=false,timer,serial=0,notice,shown=[],limit=48,loading=false
-let refreshTimer,idleTimer,revision,reconnecting=null
+let refreshTimer,idleTimer,revision,reconnecting=null,importJob=null
 const dlg=$('dialog'),query=el('query'),volume=el('volume'),sort=el('sort'),grid=el('grid')
+const add=el('add')
 const preferences=el('preferences')
 function showSettings(open){
  preferences.hidden=!open
@@ -68,7 +69,7 @@ async function reload(){
  const initials=Array.from(name).length<=3?name:name.trim().split(/\s+/u).slice(0,2).map(word=>Array.from(word)[0]).join('')
  el('initials').textContent=destination?initials.toUpperCase():''
  if(!destination)el('initials').innerHTML=icon(guild?'users':'library')
- el('add').innerHTML='<span class="symbol" aria-hidden="true">&#xE8E5;</span>'+(destination?'Upload sounds':'Add sounds')
+ el('addLabel').textContent=destination?'Upload sounds':'Add sounds'
 
  el('account').title=guest?'Link Discord':d.name
  el('account').innerHTML=discord+'<b>'+esc(guest?(d.auth?'Link Discord':'Local guest'):d.name)+'</b>'
@@ -140,7 +141,8 @@ function status(){
  indicator.classList.toggle('ready',!waiting&&(!!destination||!!a))
  indicator.classList.toggle('waiting',waiting)
  showLeave()
- el('add').disabled=!!data.offline||waiting
+ add.disabled=!!data.offline||waiting||!!importJob
+ if(add.disabled)highlightDrop(false)
  grid.classList.toggle('waiting',waiting)
  indicator.innerHTML='<i></i><b>'+esc(label)+'</b>'
  el('hero').classList.toggle('playing',!!a)
@@ -305,44 +307,114 @@ function importReport(added,skipped){
  }
  draw()
 }
-async function importFiles(){
- const files=[...el('files').files],skipped=[],progress=el('progress')
- const tags=el('tags').value,name=files.length===1?el('name').value.trim():''
- const active=()=>dlg.open&&progress.isConnected
- // Keep imports reproducible across PCs with different playback sample rates.
- const decoder=new OfflineAudioContext(1,1,48000)
- let added=0
- for(const input of el('body').querySelectorAll('input'))input.disabled=true
- el('cancel').textContent='Cancel'
- for(const [i,file] of files.entries()){
-  if(!active())break
-  progress.textContent='Checking '+(i+1)+' of '+files.length+' · '+file.name
-  try{
-   if(file.size>15000000)throw Error('Maximum file size is 15 MB.')
-   const buf=await decoder.decodeAudioData(await file.arrayBuffer())
-   if(buf.duration>30)throw Error('Maximum clip length is 30 seconds.')
-   const off=new OfflineAudioContext(1,Math.round(buf.duration*24000),24000),s=off.createBufferSource()
-   s.buffer=buf;s.connect(off.destination);s.start()
-   const pcm=Int16Array.from((await off.startRendering()).getChannelData(0),x=>32767*Math.max(-1,Math.min(1,x)))
-   if(!active())break
-   await api('add?'+new URLSearchParams({name:name||file.name.replace(/\.[^.]+$/,''),tags}),pcm)
-   added++
-  }catch(error){
-   skipped.push({file:file.name,match:error.duplicate,reason:error.name==='EncodingError'?'Could not read this audio file.':error.message})
-  }
- }
- if(added&&active()){view=0;selected=[];query.value='';sort.selectedIndex=0}
- await reload()
- if(!active())return
- if(skipped.length)importReport(added,skipped)
- else if(added>1)toast(added+' sounds added.')
+async function readAudio(file,decoder){
+ if(file.size>15000000)throw Error('Maximum file size is 15 MB.')
+ const buf=await decoder.decodeAudioData(await file.arrayBuffer())
+ if(buf.duration>30)throw Error('Maximum clip length is 30 seconds.')
+ const off=new OfflineAudioContext(1,Math.round(buf.duration*24000),24000),s=off.createBufferSource()
+ s.buffer=buf;s.connect(off.destination);s.start()
+ return Int16Array.from((await off.startRendering()).getChannelData(0),x=>32767*Math.max(-1,Math.min(1,x)))
 }
-el('add').onclick=()=>{
+async function importFiles(files,{name='',tags='',progress=null}={}){
+ if(!files.length||add.disabled||importJob)return
+ const room=destination,board=guild,owner=data.owner,skipped=[]
+ const job=importJob={cancelled:false}
+ // A drop runs alongside the library. Never send the rest of a batch to
+ // another server or the personal library if the user switches mid-decode.
+ const sameLibrary=()=>destination===room&&guild===board&&data.owner===owner
+ const active=()=>sameLibrary()&&!job.cancelled&&(!progress||dlg.open&&progress.isConnected)
+ let added=0
+ try{
+  if(progress){
+   for(const input of el('body').querySelectorAll('input'))input.disabled=true
+   el('cancel').textContent='Cancel'
+  }else{
+   add.hidden=true
+   el('cancelDrop').disabled=false
+   el('dropProgress').hidden=false
+  }
+  status()
+  // Keep imports reproducible across PCs with different playback sample rates.
+  const decoder=new OfflineAudioContext(1,1,48000)
+  for(const [i,file] of files.entries()){
+   if(!active())break
+   const count=(i+1)+' of '+files.length
+   if(progress)progress.textContent='Checking '+count+' · '+file.name
+   else{
+    el('dropCount').textContent=(room?'Uploading ':'Adding ')+count
+    el('dropFilename').textContent=file.name
+   }
+   try{
+    const pcm=await readAudio(file,decoder)
+    if(!active())break
+    if(data.offline||waitingForHost())throw Error('The library is offline.')
+    await api('add?'+new URLSearchParams({name:name||file.name.replace(/\.[^.]+$/,''),tags}),pcm)
+    added++
+   }catch(error){
+    skipped.push({file:file.name,match:error.duplicate,reason:error.name==='EncodingError'?'Could not read this audio file.':error.message})
+   }
+  }
+  if(!sameLibrary())return toast('Library changed. Import stopped.')
+  if(added&&active()){view=0;selected=[];query.value='';sort.selectedIndex=0}
+  while(loading&&sameLibrary())await new Promise(resolve=>setTimeout(resolve,50))
+  if(sameLibrary())await reload()
+  if(job.cancelled)return toast('Import stopped. '+added+' of '+files.length+' added.')
+  if(!active())return
+  if(skipped.length){
+   if(!progress&&dlg.open)toast(added+' added · '+skipped.length+' skipped.')
+   else importReport(added,skipped)
+  }else if(!progress||added>1)toast(added+' sound'+(added===1?'':'s')+(room?' uploaded to '+room.server:' added')+'.')
+ }finally{
+  importJob=null
+  add.hidden=false
+  el('dropProgress').hidden=true
+  status();idleCheck()
+ }
+}
+el('cancelDrop').onclick=()=>{
+ if(importJob)importJob.cancelled=true
+ el('cancelDrop').disabled=true
+ el('dropCount').textContent='Stopping…'
+}
+add.onclick=()=>{
  modal(destination?'Upload to '+destination.server:guild?'Add to '+el('board').selectedOptions[0].textContent:'Add sounds',
   '<label>Audio files · up to 30 seconds and 15 MB each<input required id=files type=file accept="audio/*" multiple></label>'+
-  fields('',selected.join(', '))+'<div id=progress role=status>Matching audio is skipped, even if you rename the file.</div>','Import',importFiles)
+  fields('',selected.join(', '))+'<div id=progress role=status>Matching audio is skipped, even if you rename the file.</div>','Import',()=>{
+   const files=[...el('files').files]
+   return importFiles(files,{name:files.length===1?el('name').value.trim():'',tags:el('tags').value,progress:el('progress')})
+  })
  el('files').onchange=()=>el('name').disabled=el('files').files.length>1
 }
+let dragReset
+function highlightDrop(over){
+ // An external drag cancelled by the OS can stop sending dragover without
+ // a final dragleave or dragend. Restore the normal button in that case.
+ clearTimeout(dragReset)
+ if(over)dragReset=setTimeout(()=>highlightDrop(false),1500)
+ if(add.classList.contains('dragging')===over)return
+ add.classList.toggle('dragging',over)
+ el('dropTitle').textContent=over?(destination?'Release to upload':'Release to add'):'Drop sounds here'
+ el('dropHint').textContent=over?$('h1').textContent:'Up to 30s · 15 MB per file'
+}
+function fileDrag(e){
+ const transfer=e.dataTransfer
+ if(!transfer||(!transfer.types.includes('Files')&&!transfer.files.length))return
+ // Keep native file selection inside the menu. Block WebView navigation
+ // when a file is released anywhere outside the upload button.
+ if(dlg.open&&e.target===el('files'))return
+ e.preventDefault()
+ const over=add.contains(e.target)&&!add.disabled&&!add.hidden&&!dlg.open
+ if(e.type==='drop'){
+  highlightDrop(false)
+  if(over)importFiles([...transfer.files])
+ }else{
+  transfer.dropEffect=over?'copy':'none'
+  highlightDrop(over)
+ }
+}
+for(const type of ['dragenter','dragover','drop'])window.addEventListener(type,fileDrag)
+add.addEventListener('dragleave',()=>highlightDrop(false))
+for(const type of ['dragend','blur'])window.addEventListener(type,()=>highlightDrop(false))
 async function linkDiscord(){
  if(guest&&!data.auth)return toast('Discord sign-in is unavailable in this build.')
  if(window.chrome?.webview){
@@ -405,7 +477,7 @@ function scheduleRefresh(delay){
  refreshTimer=setTimeout(async()=>{
   const target=destination,epoch=callEpoch
   try{
-   if(!document.hidden&&!dlg.open&&(!current||target)&&!pendingPlay&&!loading&&!leaving){
+   if(!document.hidden&&!dlg.open&&(!current||target)&&!pendingPlay&&!loading&&!leaving&&!importJob){
     const res=await api(target?'changes?art=1&version='+encodeURIComponent(revision):'changes')
     if(destination!==target)return
     let next
@@ -417,7 +489,7 @@ function scheduleRefresh(delay){
      updateCall(target,changes.call,epoch)
     }else next=await res.text()
     if(destination!==target)return
-    if(next!==revision&&!document.hidden&&!dlg.open&&!current&&!loading){
+    if(next!==revision&&!document.hidden&&!dlg.open&&!current&&!loading&&!importJob){
      await reload()
     }
     if(target===destination&&waitingForHost()){
@@ -439,9 +511,9 @@ function scheduleRefresh(delay){
 }
 function idleCheck(){
  clearTimeout(idleTimer)
- if(!document.hidden||current)return
+ if(!document.hidden||current||importJob)return
  idleTimer=setTimeout(()=>{
-  if(document.hidden&&!current&&!dlg.open&&!el('account').disabled){
+  if(document.hidden&&!current&&!dlg.open&&!el('account').disabled&&!importJob){
    if(ctx?.state==='running')ctx.suspend()
    window.chrome?.webview?.postMessage('idle')
   }
@@ -449,5 +521,5 @@ function idleCheck(){
 }
 document.addEventListener('visibilitychange',()=>{
  scheduleRefresh(destination?0:undefined);idleCheck()
- if(!document.hidden&&!dlg.open&&!current&&data?.boards.length)reload()
+ if(!document.hidden&&!dlg.open&&!current&&!importJob&&data?.boards.length)reload()
 })

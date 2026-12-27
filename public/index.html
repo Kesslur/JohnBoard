@@ -83,9 +83,21 @@
       <select id="sort" aria-label="Sort sounds"><option>Newest first</option><option>Name A–Z</option><option>Shortest first</option><option>Recently played</option></select>
     </div>
   </section>
-  <div class="sectionTitle">
+  <div class="sectionTitle" id="soundActions">
     <h2 id="listTitle">Sounds</h2><span id="count"></span>
-    <button id="add"><span class="symbol" aria-hidden="true">&#xE8E5;</span>Add sounds</button>
+    <div id="uploadTarget">
+      <button type="button" id="add" disabled aria-labelledby="addLabel" aria-describedby="dropTitle dropHint"
+              title="Drop audio to use filenames without tags, or click to edit details.">
+        <i data-lucide="plus" aria-hidden="true"></i>
+        <span class="dropCopy"><b id="dropTitle">Drop sounds here</b><small id="dropHint">Up to 30s · 15 MB per file</small></span>
+        <span id="addLabel">Add sounds</span>
+      </button>
+      <div id="dropProgress" hidden>
+        <i data-lucide="upload" aria-hidden="true"></i>
+        <span class="dropCopy" role="status" aria-atomic="true"><b id="dropCount"></b><small id="dropFilename"></small></span>
+        <button type="button" id="cancelDrop">Cancel</button>
+      </div>
+    </div>
   </div>
   <section id="grid" aria-labelledby="listTitle"></section>
 </main>

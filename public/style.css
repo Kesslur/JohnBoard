@@ -173,8 +173,23 @@ kbd{border:1px solid #46485b;color:#bbc0d4;font:12px "Segoe UI";border-radius:5p
 /* Sound rows */
 .sectionTitle{margin:12px 1px 6px;gap:8px}
 #count{display:inline-grid;place-items:center;background:var(--soft);color:var(--accent);border-radius:11px;font-size:13px;min-width:24px;padding:2px 7px;font-weight:600}
-#add{margin-left:auto;margin-right:-8px;color:var(--accent);padding:5px 10px;gap:7px}
-#add .symbol{font-size:15px}
+#soundActions{flex-wrap:wrap;margin:12px 0}
+#uploadTarget{margin-left:auto;width:min(100%,354px);min-width:0}
+#add,#dropProgress{display:flex;align-items:center;gap:12px;width:100%;padding:9px 10px 9px 13px;
+  border:1px dashed #887bbd;border-radius:12px;background:linear-gradient(105deg,#292542,#1c2032);
+  text-align:left;line-height:1.35;font-weight:600}
+#add>*{pointer-events:none}
+#uploadTarget svg{width:20px;height:20px;color:var(--accent);stroke-width:2}
+.dropCopy{flex:1;min-width:0;display:grid;gap:2px}
+.dropCopy small{font-size:12px;font-weight:400;color:#bfc0d8}
+#addLabel,#cancelDrop{display:grid;place-items:center;flex:none;min-height:34px;border-radius:8px;
+  padding:6px 12px;font-size:13px;color:#1d1433;background:var(--gradient)}
+#add:enabled:hover,#add:focus-visible{border-color:#c7bcff;background:#302c4b}
+#add:enabled:hover #addLabel,#cancelDrop:hover{filter:brightness(1.1)}
+#add.dragging:enabled{background:#193739;border-color:var(--mint);box-shadow:0 0 0 2px #60dfc122}
+#add.dragging svg,#add.dragging b{color:var(--mint)}
+#add.dragging #addLabel{background:var(--mint);color:#12252b}
+#dropProgress{border-style:solid;border-color:#605885}
 #grid{overflow:hidden}
 article{display:flex;align-items:center;gap:12px;padding:10px 15px;min-height:66px;cursor:pointer}
 article+article{border-top:1px solid var(--rule)}
@@ -229,8 +244,10 @@ article:focus-within{background:#27263b}
 .danger{color:#ff9bb8;margin-right:auto}
 #invite{font-family:Consolas,monospace;color:#cbb5ff}
 #toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:#373447;
+  pointer-events:none;width:max-content;overflow-wrap:anywhere;
   border:1px solid #615b7c;border-radius:10px;z-index:9;padding:11px 16px;max-width:min(94vw,598px)}
 #toast:empty{display:none}
+main:has(#add.dragging,#dropProgress:not([hidden]))~#toast{visibility:hidden}
 dialog:has(#rooms) h2{margin-right:34px}
 dialog:has(#rooms) #actions{margin:0}
 dialog:has(#rooms) #cancel{position:absolute;right:16px;top:15px;padding:7px;color:var(--muted);background:none}
@@ -293,6 +310,9 @@ dialog:has(#rooms) #personal{margin-top:12px}
  .sectionTitle{margin-top:9px}
 }
 @media(max-width:560px){
+ #uploadTarget{width:100%}
+ #add,#dropProgress{padding:9px;gap:9px}
+ #addLabel,#cancelDrop{padding:6px 9px}
  #version,#stop b,#serverStats,.control>span,.control>label,#mute b,#voice svg:last-child{display:none}
  #windowButtons button{width:29px}
  #windowButtons::before{margin:0 3px}

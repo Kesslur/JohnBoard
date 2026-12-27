@@ -105,6 +105,14 @@ def check_layout(page, scrolled=False):
         separate(['.libraries button:not([hidden])','.brand img','#settings','#minimize','#maximize','#closeWindow',
           ...(innerWidth>480?['.brand']:[]),...(innerWidth>560?['#version']:[])])
         separate(['#search','#filter','#sort','#nav'])
+        separate(['#listTitle','#count','#add'])
+        separate(['#add svg','#dropTitle','#addLabel'])
+        if (box('#filters').bottom>box('#add').top || box('#add').bottom>box('#grid').top)
+          problems.push('File drop target outside the library header')
+        for (const id of ['add','dropTitle','dropHint','addLabel']) {
+          const node=document.getElementById(id)
+          if(node.scrollWidth>node.clientWidth)problems.push('Truncated '+id)
+        }
         separate(['article .play','article .preview','article [data-fav]','article .more'])
         if (box('#hero').bottom>box('#filters').top || box('#filters').bottom>box('#grid').top)
           problems.push('Library sections overlap')

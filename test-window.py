@@ -5,11 +5,15 @@ import shutil
 import subprocess
 import tempfile
 import time
+import wave
 
 origin = 'http://127.0.0.1:3924'
 compiler = Path(os.environ['WINDIR'])/'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
 with tempfile.TemporaryDirectory(prefix='JohnBoardFrame-') as tmp:
     root = Path(tmp)
+    with wave.open(str(root/'Native drop.wav'), 'wb') as fixture:
+        fixture.setparams((1, 2, 24000, 0, 'NONE', 'NONE'))
+        fixture.writeframes(b'\x00\x00\x10\x00'*3000)
     libs = ['Microsoft.Web.WebView2.Core.dll', 'Microsoft.Web.WebView2.WinForms.dll']
     for lib in libs+['WebView2Loader.dll']:
         shutil.copy(lib, root/lib)

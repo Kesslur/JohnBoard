@@ -8,7 +8,7 @@ using Microsoft.Web.WebView2.Core;
 partial class JohnBoard {
  // The WebView draws the caption. Windows still owns resizing, the system
  // menu, snapping, and the maximize/restore operation during a caption drag.
- const int WM_GETMINMAXINFO=0x24,WM_NCCALCSIZE=0x83,WM_NCHITTEST=0x84,WM_DPICHANGED=0x2E0;
+ const int WM_GETMINMAXINFO=0x24,WM_NCCALCSIZE=0x83,WM_NCHITTEST=0x84,WM_NCPAINT=0x85,WM_NCACTIVATE=0x86,WM_DPICHANGED=0x2E0;
  const int ResizeMargin=5;
  [StructLayout(LayoutKind.Sequential)]
  struct MinMaxInfo {public Point Reserved,MaxSize,MaxPosition,MinTrackSize,MaxTrackSize;}
@@ -112,6 +112,11 @@ partial class JohnBoard {
  protected override void WndProc(ref Message m){
   if(integrated){
    switch(m.Msg){
+    case WM_NCACTIVATE:
+     // Keep activation and system-menu behavior, but don't let DefWindowProc
+     // draw the standard light sizing frame over our dark client margins.
+     if(WindowState!=FormWindowState.Minimized)m.LParam=new IntPtr(-1);
+     break;
     case WM_NCCALCSIZE:
      // Keep WS_THICKFRAME and the system menu, but use the full window as
      // client space. Windows may extend a maximized HWND beyond the work

@@ -11,6 +11,56 @@ using Microsoft.Web.WebView2.Core;
 partial class JohnBoard {
  protected override bool ShowWithoutActivation { get {return true;} }
  static void Check(bool valid,string test){if(!valid)throw new Exception(test);}
+ [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr handle);
+ [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr handle,IntPtr dc);
+ [DllImport("gdi32.dll")] static extern int GetPixel(IntPtr dc,int x,int y);
+ void CheckFrameColor(string step){
+  // Read only the isolated test form's painted margin, outside WebView2.
+  var dc=GetDC(Handle);
+  try{
+   int w=ClientSize.Width,h=ClientSize.Height;
+   for(int i=0;i<Padding.Left;i++){
+    foreach(Point p in new[]{new Point(i,h/2),new Point(w-1-i,h/2),new Point(w/2,i),new Point(w/2,h-1-i)}){
+     int pixel=GetPixel(dc,p.X,p.Y);
+     var color=ColorTranslator.FromWin32(pixel);
+     Check(pixel!=-1&&color.R<70&&color.G<70&&color.B<80,"Unexpected frame at "+p+" after "+step+": "+color);
+    }
+   }
+  }finally{ReleaseDC(Handle,dc);}
+ }
+ void CheckFramePainting(){
+  Invalidate();Update();
+  CheckFrameColor("initial paint");
+  foreach(int active in new[]{0,1,0,1}){
+   var activation=Message.Create(Handle,WM_NCACTIVATE,(IntPtr)active,IntPtr.Zero);
+   WndProc(ref activation);
+   Check(activation.Result!=IntPtr.Zero,"Non-client activation");
+   CheckFrameColor("activation "+active);
+   var paint=Message.Create(Handle,WM_NCPAINT,(IntPtr)1,IntPtr.Zero);
+   WndProc(ref paint);
+   CheckFrameColor("non-client paint");
+  }
+ }
+ async Task CheckDrop(){
+  var core=web.CoreWebView2;
+  Check(web.AllowExternalDrop,"External file drops enabled");
+  string file=Path.Combine(root,"Native drop.wav").Replace('\\','/');
+  string point=await core.ExecuteScriptAsync(@"(()=>{
+    const button=document.getElementById('add');
+    button.scrollIntoView({block:'center'});
+    const r=button.getBoundingClientRect();
+    return {x:r.x+r.width/2,y:r.y+r.height/2};
+  })()");
+  foreach(var phase in new[]{"dragEnter","dragOver","drop"}){
+   string payload=point.TrimEnd('}')+",\"type\":\""+phase+"\",\"data\":{\"items\":[],\"files\":[\""+file+"\"],\"dragOperationsMask\":1}}";
+   await core.CallDevToolsProtocolMethodAsync("Input.dispatchDragEvent",payload);
+   if(phase=="dragOver")await WaitJS("document.getElementById('add').classList.contains('dragging')");
+  }
+  await WaitJS("!importJob && document.querySelector('article .clip b')?.textContent==='Native drop' && !dlg.open");
+  await core.ExecuteScriptAsync("document.getElementById('add').click()");
+  await WaitJS("dlg.open && document.getElementById('files').multiple && document.getElementById('tags')");
+  await core.ExecuteScriptAsync("document.getElementById('cancel').click()");
+ }
  async Task WaitJS(string script){
   for(int i=0;i<120;i++){
    if(await web.CoreWebView2.ExecuteScriptAsync("!!("+script+")")=="true")return;
@@ -42,6 +92,7 @@ partial class JohnBoard {
   await WaitJS("!document.getElementById('windowButtons').hidden && document.documentElement.classList.contains('prompt')");
   await WaitJS("Math.abs(devicePixelRatio*96-"+dpi+")<1");
   CheckEdges();
+  CheckFramePainting();
   var initial=Bounds;
   await core.ExecuteScriptAsync("document.getElementById('maximize').click()");
   await WaitJS("document.getElementById('maximize').title==='Restore down'");
@@ -65,8 +116,10 @@ partial class JohnBoard {
   WndProc(ref twice);
   await WaitJS("document.getElementById('maximize').title==='Maximize'");
   Check(WindowState==FormWindowState.Normal&&Bounds==initial,"Restore after tray");
+  CheckFramePainting();
   await core.ExecuteScriptAsync("document.getElementById('cancel').click()");
   await WaitJS("!document.querySelector('main').inert");
+  await CheckDrop();
   Size=new Size(Pixels(720),Pixels(600));
   await WaitJS("innerWidth<720 && innerWidth>=708 && document.documentElement.scrollWidth<=innerWidth");
   await Task.Delay(180);
@@ -80,9 +133,10 @@ partial class JohnBoard {
    await WaitJS("!document.hidden");
    Check(Visible&&!background&&WindowState==FormWindowState.Normal,"Resume from tray");
    CheckEdges();
+   CheckFramePainting();
   }
   Check(File.ReadAllText(sizeFile).Trim()=="720 600 normal","Remember normal window size");
-  Console.WriteLine("Native window passed at "+dpi+" DPI. Single frame, drag regions, edges, taskbar, restore, saved size and tray commands.");
+  Console.WriteLine("Native window passed at "+dpi+" DPI. Dark frame on focus changes, file drop, picker, edges, taskbar, restore, saved size and tray commands.");
  }
  internal static void RunTest(string[] args){
   Application.EnableVisualStyles();
