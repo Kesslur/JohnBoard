@@ -7,15 +7,16 @@
   --gradient:linear-gradient(110deg,#c1adff,#a89aff);
   --card:linear-gradient(100deg,#2c2646,#211f36 54%,#1c2335);
   --bar:65px;--frame:0px;--identity:92px;
+  --content-top:calc(var(--bar) + var(--review-height, 0px));
 }
 *{box-sizing:border-box;scrollbar-color:#515369 transparent;scrollbar-width:thin}
 [hidden]{display:none!important}
-html{scrollbar-gutter:stable both-edges;scroll-padding-top:calc(var(--bar) + 144px);scrollbar-width:auto;scrollbar-color:auto}
+html{scrollbar-gutter:stable both-edges;scroll-padding-top:calc(var(--content-top) + 144px);scrollbar-width:auto;scrollbar-color:auto}
 html::-webkit-scrollbar{width:6px}
-html::-webkit-scrollbar-track{margin-top:var(--bar);background:transparent}
+html::-webkit-scrollbar-track{margin-top:var(--content-top);background:transparent}
 html::-webkit-scrollbar-thumb{background:#373949;border-radius:6px}
 html::-webkit-scrollbar-thumb:hover{background:#515369}
-body{margin:0;padding-top:var(--bar);background:var(--base);color:var(--ink);font:14px/1.4 "Segoe UI",sans-serif}
+body{margin:0;padding-top:var(--content-top);background:var(--base);color:var(--ink);font:14px/1.4 "Segoe UI",sans-serif}
 h1,h2,p{margin:0}
 h2{font-size:17px;font-weight:600}
 svg{width:18px;height:18px;stroke-width:1.75;flex:none}
@@ -63,13 +64,43 @@ html.desktop:not(.maximized){--frame:5px;--bar:60px}
 #windowButtons button{font-size:12px;width:38px;padding:0}
 #closeWindow:hover{background:#bd354c;color:white}
 #windowButtons button:focus-visible{outline-offset:-2px}
-#settings.available::after{content:"";position:absolute;top:4px;right:4px;border-radius:50%;width:8px;height:8px;background:var(--mint)}
+/* The offer occupies its own row above the soundboard and Settings. */
+#updateDock{position:fixed;inset:var(--bar) 0 auto;z-index:8;background:var(--base);padding-bottom:12px}
+html.prompt:not(:has(dialog #rooms,dialog #signInVoice)) #updateDock{display:none}
+#updatePrompt{width:min(900px,calc(100% - 34px + 2 * var(--frame)));margin:auto;padding:10px 17px 14px;
+  border:1px solid #504470;border-radius:12px;background:#242038}
+.updateHeading,.updateActions,#updateTitle{display:flex;align-items:center}
+.updateHeading{justify-content:space-between;gap:6px;flex-wrap:wrap}
+#updateTitle{gap:9px;overflow-wrap:anywhere}
+#updateTitle .symbol{font-size:17px;color:var(--accent)}
+#fullReleaseNotes{margin-right:-7px;padding:3px 8px;min-height:32px;font-size:13px;gap:7px;color:var(--accent)}
+#fullReleaseNotes .symbol{font-size:12px}
+#updateNotes{white-space:pre-wrap;overflow-wrap:anywhere;color:#dfddf4;line-height:22px;overflow:auto;
+  max-height:132px;padding-right:8px;margin:6px 0 13px;overscroll-behavior:contain}
+#updateNotes:focus-visible{outline:1px solid var(--accent);outline-offset:2px;border-radius:4px}
+.updateActions small{white-space:normal;overflow:visible;margin-right:auto}
+.updateActions button{flex:none}
+#updateLater{color:#c4c8db;padding:4px 14px;margin:0 9px 0 8px;min-height:32px}
+#installUpdate{height:36px;padding:7px 13px}
+@media(max-height:620px){
+ #updateNotes{max-height:88px}
+}
+@media(max-width:650px){
+ #updatePrompt{width:calc(100% - 24px);padding:9px 13px 12px}
+ .updateActions{flex-wrap:wrap;justify-content:flex-end;row-gap:8px}
+ .updateActions small{width:100%}
+}
+@media(max-width:480px){
+ .updateHeading{gap:0}
+ #fullReleaseNotes{margin-left:-8px}
+ #updateNotes{max-height:min(110px,18vh)}
+}
 
 /* Settings leave the Windows caption usable and scroll independently of the library. */
 html.settingsOpen{overflow:hidden}
-#settingsBackdrop{position:fixed;inset:var(--bar) 0 0;z-index:6;background:#0b0c11b6}
-#preferences{--pad:22px;--gap:16px;position:fixed;top:var(--bar);right:calc(16px - var(--frame));z-index:7;
-  width:min(480px,100% - 32px);max-height:calc(100dvh - var(--bar) - 10px);display:flex;flex-direction:column;
+#settingsBackdrop{position:fixed;inset:var(--content-top) 0 0;z-index:6;background:#0b0c11b6}
+#preferences{--pad:22px;--gap:16px;position:fixed;top:var(--content-top);right:calc(16px - var(--frame));z-index:7;
+  width:min(480px,100% - 32px);max-height:calc(100dvh - var(--content-top) - 10px);display:flex;flex-direction:column;
   background:var(--surface);border:1px solid #38394b;border-radius:14px;overflow:hidden}
 #preferences .sectionTitle{margin:0;padding:18px var(--pad) 12px}
 .settingsBody{padding:4px var(--pad) 17px;overflow:auto;overscroll-behavior:contain}
@@ -95,10 +126,9 @@ progress{display:block;width:100%;height:6px;margin:10px 0 3px;border:none}
 progress::-webkit-progress-bar,progress::-webkit-progress-value{border-radius:8px;background:#36384c}
 progress::-webkit-progress-value{background:var(--accent)}
 #checkUpdates{min-width:150px;flex:none}
-#checkUpdates svg{width:15px;height:15px}
 #updateCheckRow{margin-top:12px}
-#preferences #updates:is([data-state=ready],[data-state=current]) #updateStatus{color:var(--mint)}
-#preferences #updates:is([data-state=limited],[data-state=error],[data-state=invalid]) #updateStatus,
+#preferences #updates:is([data-state=available],[data-state=current]) #updateStatus{color:var(--mint)}
+#preferences #updates:is([data-state=limited],[data-state=error],[data-state=invalid],[data-state=changed],[data-state=restartFailed]) #updateStatus,
 #preferences #preferenceStatus.error{color:#ffabb7}
 #preferences [role=switch]{min-width:82px;gap:10px;justify-content:flex-end;color:#c4c8db}
 [role=switch]::before{content:"Off"}
@@ -114,16 +144,16 @@ progress::-webkit-progress-value{background:var(--accent)}
 }
 @media(prefers-reduced-motion:no-preference){
  [role=switch] span::before{transition:transform .12s}
- #checkUpdates:disabled svg,#refreshArt:disabled svg{animation:spin 1.3s linear infinite}
+ #refreshArt:disabled svg{animation:spin 1.3s linear infinite}
 }
 @keyframes spin{to{transform:rotate(360deg)}}
 
 /* The library identity slides out between two pinned rows on long boards. */
 main{width:min(900px,calc(100% - 34px + 2 * var(--frame)));margin:0 auto;padding-bottom:24px}
-#hero{position:sticky;z-index:3;top:calc(var(--bar) - var(--identity));background:var(--card);
+#hero{position:sticky;z-index:3;top:calc(var(--content-top) - var(--identity));background:var(--card);
   border:1px solid #373452;border-radius:14px;overflow:clip;isolation:isolate}
 #transport,#identity,#player,#status,#level{display:flex;align-items:center;min-width:0}
-#transport{position:sticky;top:var(--bar);z-index:2;height:46px;padding:10px 12px 0 20px;gap:13px}
+#transport{position:sticky;top:var(--content-top);z-index:2;height:46px;padding:10px 12px 0 20px;gap:13px}
 html.scrolled #transport{background:var(--card)}
 html.pinned #serverBanner{visibility:hidden}
 #status{gap:9px;font-size:15px;font-weight:600;color:var(--muted)}
@@ -245,8 +275,8 @@ dialog{background:var(--surface);color:var(--ink);border:1px solid #38394b;borde
 dialog::backdrop{background:#0b0c11b6}
 /* The desktop caption and its window buttons still work during a prompt. */
 html.prompt{overflow:hidden}
-html.prompt body::after{content:"";position:fixed;inset:var(--bar) 0 0;z-index:9;background:#0b0c11b6}
-html.prompt dialog{position:fixed;inset:var(--bar) 0 0;margin:auto;max-height:calc(100vh - var(--bar) - 16px);overflow:auto;z-index:10}
+html.prompt body::after{content:"";position:fixed;inset:var(--content-top) 0 0;z-index:9;background:#0b0c11b6}
+html.prompt dialog{position:fixed;inset:var(--content-top) 0 0;margin:auto;max-height:calc(100vh - var(--content-top) - 16px);overflow:auto;z-index:10}
 dialog h2{margin-bottom:16px;font-size:18px}
 dialog p{color:#c4c7da;margin:8px 0 12px}
 dialog input,#target{display:block;padding:11px;width:100%;margin:6px 0 13px;background:var(--inset);
@@ -354,7 +384,6 @@ dialog:has(#rooms) #personal{margin-top:12px}
 }
 @media(max-width:480px){
  #checkUpdates{min-width:0}
- #checkUpdates svg{display:none}
  .desktop .brand{font-size:0}
  .desktop .brand img{right:50%;transform:translateX(50%)}
  #peers{padding:6px}

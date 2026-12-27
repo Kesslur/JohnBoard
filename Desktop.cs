@@ -9,7 +9,6 @@ using Microsoft.Web.WebView2.WinForms;
 
 partial class JohnBoard:Form {
  const string RunKey=@"Software\Microsoft\Windows\CurrentVersion\Run";
- const int StartupDelay=30000,UpdateInterval=6*60*60*1000;
  readonly string root;
  readonly NotifyIcon tray=new NotifyIcon();
  readonly ToolStripMenuItem startup=new ToolStripMenuItem("Start with Windows");
@@ -17,61 +16,11 @@ partial class JohnBoard:Form {
  readonly string startupFile,updateCheckFile;
  bool checkAtStartup=true;
  static readonly string Store=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"JohnBoard","updates");
- readonly ToolStripMenuItem check=new ToolStripMenuItem("Check for updates");
- readonly System.Windows.Forms.Timer schedule=new System.Windows.Forms.Timer();
- bool checking;
- string updateState="idle",readyVersion="";
  void SendDesktopMessage(string message){
   if(quitting||web==null||web.IsDisposed||background)return;
   try{
    if(web.CoreWebView2!=null)web.CoreWebView2.PostWebMessageAsString(message);
   }catch(InvalidOperationException){}
- }
- void SendUpdateState(){
-  SendDesktopMessage("update|"+updateState+"|"+Updates.VersionText+"|"+readyVersion);
- }
- void SetUpdateState(string state){
-  updateState=state;
-  check.Enabled=!checking;
-  check.Text=state=="ready"?"Restart to update":checking?"Checking for updates...":"Check for updates";
-  SendUpdateState();
- }
- void ReportProgress(string phase){
-  if(quitting||!IsHandleCreated)return;
-  try{BeginInvoke(new Action(delegate{if(checking&&!quitting)SetUpdateState(phase);}));}
-  catch(InvalidOperationException){}
- }
- async void CheckUpdates(bool manual){
-  if(checking||quitting)return;
-  checking=true;SetUpdateState("checking");
-  string state="error",note=null;
-  try{
-   string readyPath=await System.Threading.Tasks.Task.Run(()=>Updates.Latest(Store,false)??Updates.Check(AppDomain.CurrentDomain.BaseDirectory,Store,false,Updates.Current,ReportProgress));
-   if(quitting)return;
-   if(readyPath==null){
-    state="current";
-    if(manual)note="You're up to date.";
-   }else{
-    readyVersion=new Version(Path.GetFileName(readyPath)).ToString(3);
-    state="ready";
-    note="Version "+readyVersion+" is verified and ready for the next launch.";
-    if(manual&&MessageBox.Show(this,"Version "+readyVersion+" is ready. Restart JohnBoard now?\n\nChoose No to use it on your next launch.","JohnBoard update",MessageBoxButtons.YesNo,MessageBoxIcon.Information)==DialogResult.Yes){
-     var start=new ProcessStartInfo(Path.Combine(readyPath,"JohnBoard.exe"),"--after-update "+Process.GetCurrentProcess().Id);
-     start.UseShellExecute=false;
-     Process.Start(start);Quit();return;
-    }
-   }
-  }catch(Updates.RateLimited){state="limited";if(manual)note="GitHub is limiting requests. Try again later.";}
-  catch(Updates.Unavailable){if(manual)note="The GitHub release is unavailable. Try again later.";}
-  catch(InvalidDataException){state="invalid";if(manual)note="Update verification failed. Your installed version is unchanged.";}
-  catch(Exception){if(manual)note="Update failed. Check your connection and try again.";}
-  finally{
-   checking=false;
-   if(!quitting){
-    SetUpdateState(state);
-    if(note!=null&&(background||!ContainsFocus))tray.ShowBalloonTip(4500,"JohnBoard "+Updates.VersionText,note,ToolTipIcon.Info);
-   }
-  }
  }
  Process server;
  WebView2 web;
@@ -98,7 +47,7 @@ partial class JohnBoard:Form {
     var wait=ThreadPool.RegisterWaitForSingleObject(signal,delegate{
      try{app.BeginInvoke(new Action(app.RestoreWindow));}catch(InvalidOperationException){}
     },null,-1,false);
-    app.BeginInvoke(new Action(delegate{app.Begin(quiet);}));
+    app.BeginInvoke(new Action(delegate{app.Begin(quiet,Array.IndexOf(args,"--after-update")>=0);}));
     Application.Run();
     wait.Unregister(null);
    }
@@ -133,10 +82,7 @@ partial class JohnBoard:Form {
   startup.Click+=delegate{SetStartup(!startup.Checked);};
   menu.Items.Add(startup);
   menu.Items.Add("JohnBoard "+Updates.VersionText).Enabled=false;
-  check.Click+=delegate{CheckUpdates(true);};
-  menu.Items.Add(check);
-  schedule.Interval=StartupDelay;
-  schedule.Tick+=delegate{if(UpdateCheckDue())CheckUpdates(false);};
+  SetupUpdates(menu);
   menu.Items.Add("Quit JohnBoard",null,delegate{Quit();});
   tray.Text="JohnBoard";tray.Icon=Icon;
   tray.ContextMenuStrip=menu;
@@ -209,6 +155,7 @@ partial class JohnBoard:Form {
   try{
    SaveChoice(updateCheckFile,enabled);
    checkAtStartup=enabled;
+   if(!enabled)DismissOffer();
    SendPreferences();
   }catch(Exception){SendPreferences("updates");}
  }
@@ -222,12 +169,6 @@ partial class JohnBoard:Form {
    default:return false;
   }
  }
- bool UpdateCheckDue(){
-  // Read the current choice at the first tick so changes during launch count.
-  if(schedule.Interval!=StartupDelay)return true;
-  schedule.Interval=UpdateInterval;
-  return checkAtStartup;
- }
  void LoadPreferences(bool quiet){
   try{
    if(File.Exists(updateCheckFile))checkAtStartup=File.ReadAllText(updateCheckFile).Trim()!="off";
@@ -240,17 +181,18 @@ partial class JohnBoard:Form {
    SetStartup(true);
   }
  }
- void Begin(bool quiet){
+ void Begin(bool quiet,bool updated){
   background=quiet;
   LoadPreferences(quiet);
-  schedule.Start();
+  if(!updated)schedule.Start();
   if(!quiet)RestoreWindow();
   else if(File.Exists(Path.Combine(root,"sync.active")))LoadApp();
  }
  void Quit(){
   if(quitting)return;
   SaveWindowSize();
-  quitting=true;schedule.Dispose();tray.Visible=false;tray.Dispose();
+  quitting=true;schedule.Dispose();if(updateRequest!=null)updateRequest.Cancel();
+  tray.Visible=false;tray.Dispose();
   if(web!=null)web.Dispose();
   if(server!=null&&!server.HasExited)server.Kill();
   Application.ExitThread();
@@ -333,8 +275,7 @@ partial class JohnBoard:Form {
     string msg;
     try{msg=e.TryGetWebMessageAsString();}catch(ArgumentException){return;}
     if(quitting||string.IsNullOrEmpty(msg)||HandleWindowCommand(msg)||HandlePreferenceCommand(msg))return;
-    if(msg=="updates:status"){SendUpdateState();return;}
-    if(msg=="updates:check"){CheckUpdates(true);return;}
+    if(HandleUpdateCommand(msg))return;
     if(msg.StartsWith("https://discord.com/oauth2/authorize?"))Process.Start(msg);
     if(msg=="linked")RestoreWindow();
     if(msg=="idle"&&background&&!quitting){

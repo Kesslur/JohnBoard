@@ -80,14 +80,16 @@ At sign-in, a valid profile with joined boards resumes peer sync. The desktop vi
 
 ## Automatic updates
 
-By default, the desktop and host check GitHub 30 seconds after launch and every six hours. Turn off **Settings → Check for updates at startup** to skip the desktop launch check. Manual checks, the six-hour schedule and the separate bot host continue to work. No GitHub login or token is needed. If GitHub is offline or the signature is invalid, the current version stays installed.
+No GitHub login or token is needed. If GitHub is offline or the signature is invalid, the current version stays installed.
 
-* **Desktop** — Select **Settings → Check for updates** or use the tray menu. The desktop fetches [JohnBoard-Desktop releases](https://github.com/Kesslur/JohnBoard-Desktop/releases/latest). After verification, restart now or fully quit from the tray and reopen later. The window close button only hides the app.
-* **Host** — Select **Check for updates** at the top of the host setup window. The Windows service fetches [JohnBoard releases](https://github.com/Kesslur/JohnBoard/releases/latest). It switches versions once JohnBoard has left every voice channel. The service wrapper picks up the verified version on the next service start.
+* **Desktop** — JohnBoard checks [JohnBoard-Desktop releases](https://github.com/Kesslur/JohnBoard-Desktop/releases/latest) once, 30 seconds after launch, including when it starts in the tray. Turn off **Settings → Check for updates at startup** to skip this check. You can check anytime from Settings or the tray. The **What’s new** panel summarizes the release and links to the full notes. Choose **Later** to dismiss it until the next launch or manual check. **Update & restart** downloads the reviewed version, verifies its signature and restarts the desktop. You can cancel during the download.
+* **Host** — The Windows service checks [JohnBoard releases](https://github.com/Kesslur/JohnBoard/releases/latest) automatically after 30 seconds and every six hours. You can also select **Check for updates** at the top of the host setup window. It switches versions once JohnBoard has left every voice channel. The service wrapper picks up the verified version on the next service start.
 
 For older host installations, see the [one-time setup for manual checks](HOST.md#service-updates). Keep the launcher folder. The automatic updater stores versions separately and leaves libraries and credentials in place.
 
 ### Publishing a release
+
+Start the GitHub release notes with short, user-facing bullets. A line containing only `---` separates the in-app summary from the full installation details on GitHub. Run `python test-update-ui.py` to check the review panel.
 
 1. Increase the three-part version in package.json, package-lock.json and the assembly attributes in Updates.cs. Keep release-public.xml unchanged.
 2. Build both apps with build.ps1 and build-host.ps1. Run python test-window.py for the isolated Windows frame test, python test-layout.py for the library and artwork, node test-call.cjs for the voice connection lifecycle and node test-voice.cjs for the bot. Run python host-pack.py followed by python pack.py and sign-release.ps1 on the signing PC. The non-exportable signing key belongs to the Windows account that created it. Losing the key requires a manual upgrade to establish a new signing key.

@@ -22,7 +22,7 @@ with tempfile.TemporaryDirectory(prefix='JohnBoardFrame-') as tmp:
                     '/win32manifest:Desktop.manifest', '/win32icon:public/JohnBoard.ico',
                     '/resource:release-public.xml,JohnBoard.ReleaseKey',
                     *['/reference:'+lib for lib in libs+['System.IO.Compression.dll','System.IO.Compression.FileSystem.dll']],
-                    'Updates.cs', 'Desktop.cs', 'WindowFrame.cs', 'WindowTests.cs'], check=True)
+                    'Updates.cs', 'DesktopUpdates.cs', 'Desktop.cs', 'WindowFrame.cs', 'WindowTests.cs'], check=True)
     server = subprocess.Popen([str(Path('node.exe').resolve()), 'server.js'], stdout=subprocess.PIPE,
                               env=dict(os.environ, BASE_URL=origin, DB=':memory:', PORT='3924'))
     try:

@@ -12,6 +12,7 @@ function syncOverlay(){
  el('settings').inert=prompt
 }
 function showSettings(open){
+ if(!open&&preferences.hasAttribute('data-installing'))return
  if(open===!preferences.hidden)return
  preferences.hidden=el('settingsBackdrop').hidden=!open
  document.documentElement.classList.toggle('settingsOpen',open)
@@ -527,7 +528,7 @@ function scheduleRefresh(delay){
  refreshTimer=setTimeout(async()=>{
   const target=destination,epoch=callEpoch
   try{
-   if(!document.hidden&&!dlg.open&&(!current||target)&&!pendingPlay&&!pausePending&&!loading&&!leaving&&!importJob){
+   if(!document.hidden&&!dlg.open&&!preferences.hasAttribute('data-installing')&&(!current||target)&&!pendingPlay&&!pausePending&&!loading&&!leaving&&!importJob){
     const res=await api(target?'changes?art=1&version='+encodeURIComponent(revision):'changes')
     if(destination!==target)return
     let next

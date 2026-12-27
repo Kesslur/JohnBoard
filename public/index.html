@@ -24,6 +24,20 @@
     </div>
   </div>
 </header>
+<div id="updateDock" hidden>
+  <section id="updatePrompt" aria-labelledby="updateTitle">
+    <div class="updateHeading">
+      <h2 id="updateTitle" aria-live="polite"><span class="symbol" aria-hidden="true">&#xE896;</span><span id="updateHeading"></span></h2>
+      <button type="button" id="fullReleaseNotes" title="Open the release page in your browser">Full notes on GitHub<span class="symbol" aria-hidden="true">&#xE8A7;</span></button>
+    </div>
+    <div id="updateNotes" role="region" aria-label="Release notes" tabindex="0"></div>
+    <div class="updateActions">
+      <small>Restarting stops private previews. The bot stays connected.</small>
+      <button type="button" id="updateLater" title="Skip this update for now">Later</button>
+      <button type="button" id="installUpdate" class="primary">Update &amp; restart</button>
+    </div>
+  </section>
+</div>
 <div id="settingsBackdrop" hidden aria-hidden="true"></div>
 <section id="preferences" hidden role="dialog" aria-labelledby="settingsTitle">
   <div class="sectionTitle"><h2 id="settingsTitle">Settings</h2><button id="done">Done</button></div>
@@ -41,11 +55,11 @@
     <section id="updates" hidden>
       <div class="settingRow">
         <div>JohnBoard <span id="installedVersion"></span><p id="updateStatus" role="status"></p></div>
-        <button type="button" id="checkUpdates"><i data-lucide="refresh-cw"></i><span>Check for updates</span></button>
+        <button type="button" id="checkUpdates"><span>Check for updates</span></button>
       </div>
       <div id="updateCheckRow" class="settingRow" hidden>
         <div><label for="checkAtStartup">Check for updates at startup</label><p id="updateCheckHelp">Check 30 seconds after launch.</p></div>
-        <button type="button" id="checkAtStartup" role="switch" aria-checked="false" aria-describedby="updateCheckHelp"><span aria-hidden="true"></span></button>
+        <button type="button" id="checkAtStartup" role="switch" aria-checked="false" aria-describedby="updateCheckHelp" title="Check GitHub 30 seconds after launch. You decide whether to install."><span aria-hidden="true"></span></button>
       </div>
     </section>
     <p id="preferenceStatus" role="status" hidden></p>

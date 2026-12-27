@@ -180,7 +180,7 @@ try:
         page.add_init_script('''window.chrome.webview = {
           addEventListener(_,cb){this.receive = cb},
           postMessage(msg){
-            if(msg==='updates:status') this.receive({data:'update|current|VERSION|'})
+            if(msg==='updates:status'||msg==='updates:later') this.receive({data:'update|current|VERSION|'})
             if(msg==='preferences:status') this.receive({data:'preferences|on|on|'})
             if(msg==='window:status') this.receive({data:'window|normal'})
           }
@@ -234,6 +234,15 @@ try:
             check_layout(page, scrolled=True)
             if width == 780:
                 page.screenshot(path='layout-scroll.png')
+            # Startup checks can finish after the listener scrolls down a long library.
+            page.evaluate("""v=>window.chrome.webview.receive({
+              data:'update|available|'+v+'|9.9.9|'+'Long release notes\\n'.repeat(20)
+            })""", desktop_version)
+            expect(page.locator('#installUpdate')).to_be_in_viewport(ratio=1)
+            check_layout(page, scrolled=True)
+            page.click('#updateLater')
+            expect(page.locator('#updateDock')).to_be_hidden()
+            check_layout(page, scrolled=True)
         page.set_viewport_size(dict(width=1100, height=720))
         page.evaluate('scrollTo(0,0)')
         check_filters(page)

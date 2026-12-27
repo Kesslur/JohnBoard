@@ -3,6 +3,7 @@
 using System;
 using System.Drawing;
 using System.IO;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using System.Runtime.InteropServices;
@@ -49,13 +50,15 @@ partial class JohnBoard {
    Check(!checkAtStartup,"A rejected write changed the schedule");
   }
   Check(File.ReadAllText(updateCheckFile)=="off","Failed save changed update file");
-  Check(!UpdateCheckDue()&&schedule.Interval==21600000&&UpdateCheckDue(),"Skip only the first check");
+  schedule.Start();CheckAtStartup();
+  Check(!schedule.Enabled&&updateRequest==null,"Skip the startup check when disabled");
   await core.ExecuteScriptAsync("el('done').click()");
   await WaitJS("!document.querySelector('main').inert && el('settings')===document.activeElement");
  }
  void CheckRestart(){
   Check(!startup.Checked&&!startupEntry.Enabled&&!checkAtStartup,"Restart with both switches off");
-  Check(!UpdateCheckDue()&&UpdateCheckDue(),"Disabled check after restart");
+  schedule.Start();CheckAtStartup();
+  Check(!schedule.Enabled&&updateRequest==null,"Disabled check after restart");
   SetStartup(true);
   SetUpdateCheck(true);
   Check(startupEntry.Enabled&&File.ReadAllText(updateCheckFile)=="on","Re-enable both switches");
@@ -63,7 +66,88 @@ partial class JohnBoard {
   startupEntry.Enabled=false;
   LoadPreferences(false);
   Check(!startup.Checked&&!startupEntry.Enabled,"Overrode external removal");
-  Console.WriteLine("Restart with saved choices, initial check, periodic checks and Windows entry reconciliation passed.");
+  Console.WriteLine("Saved startup choices, one-time check and Windows entry reconciliation passed.");
+ }
+ class TestUpdater:DesktopUpdater {
+  internal int checks,downloads,restarts;
+  internal bool holdReview,failReview,holdDownload;
+  internal string page;
+  public override Updates.Offer Review(CancellationToken token){
+   checks++;
+   if(holdReview)token.WaitHandle.WaitOne(4000);
+   token.ThrowIfCancellationRequested();
+   if(failReview)throw new IOException();
+   return new Updates.Offer("9.1.0","Changes | highlights\nA <test> & another line.",Updates.Current);
+  }
+  public override string Download(Updates.Offer release,Action<string> progress,CancellationToken token){
+   downloads++;
+   Check(release.Number=="9.1.0","Wrong version");
+   progress("downloading");
+   if(holdDownload)token.WaitHandle.WaitOne(4000);
+   token.ThrowIfCancellationRequested();
+   progress("verifying");
+   return "fixture";
+  }
+  public override void OpenPage(string url){page=url;}
+  public override void Restart(string folder){
+   Check(folder=="fixture","Unexpected update folder");
+   restarts++;
+   // Exercise recovery without starting a live copy or ending the test form.
+   throw new IOException();
+  }
+ }
+ async Task CheckOffer(){
+  var test=new TestUpdater();
+  updater=test;
+  var core=web.CoreWebView2;
+  Check(schedule.Interval==30000,"Startup delay");
+  SetUpdateCheck(true);
+  HideToTray();
+  schedule.Start();CheckAtStartup();
+  for(int i=0;i<80&&offer==null;i++)await Task.Delay(25);
+  Check(background&&!schedule.Enabled&&test.checks==1&&offer!=null&&test.downloads==0,"Metadata only while hidden");
+  ClickTray();
+  await WaitJS("!el('updateDock').hidden && el('updateNotes').textContent.includes('Changes | highlights')");
+  Check(!HandleUpdateCommand("updates:unrecognized"),"Unknown update command");
+  HandleUpdateCommand("updates:install:9.1.1");
+  Check(test.downloads==0&&offer!=null,"Stale offer click");
+  await core.ExecuteScriptAsync("el('fullReleaseNotes').click()");
+  for(int i=0;i<50&&test.page==null;i++)await Task.Delay(20);
+  Check(test.page=="https://github.com/Kesslur/JohnBoard-Desktop/releases/tag/v9.1.0","Wrong GitHub notes URL");
+  await core.ExecuteScriptAsync("el('updateLater').click()");
+  await WaitJS("el('updateDock').hidden");
+  HandleUpdateCommand("updates:install:9.1.0");CheckAtStartup();
+  Check(test.checks==1&&test.downloads==0&&offer==null&&updateRequest==null,"Later must not download or recheck");
+  test.failReview=true;
+  CheckUpdates(false);
+  for(int i=0;i<80&&updateRequest!=null;i++)await Task.Delay(25);
+  Check(updateState=="idle","Silent failed startup check");
+  test.failReview=false;
+  test.holdReview=true;
+  CheckUpdates(false);
+  SetUpdateCheck(false);
+  await WaitJS("el('updates').dataset.state==='idle' && el('checkAtStartup').ariaChecked==='false'");
+  Check(offer==null&&updateRequest==null,"Disable check while running");
+  test.holdReview=false;
+  schedule.Start();
+  await core.ExecuteScriptAsync("el('settings').click();el('checkUpdates').click()");
+  await WaitJS("!el('updateDock').hidden&&!el('preferences').hidden");
+  Check(!schedule.Enabled&&test.downloads==0,"Manual check replaces startup");
+  test.holdDownload=true;
+  await core.ExecuteScriptAsync("el('installUpdate').click()");
+  await WaitJS("el('updates').dataset.state==='downloading'&&el('updateDock').hidden");
+  await core.ExecuteScriptAsync("el('checkUpdates').click()");
+  await WaitJS("el('updates').dataset.state==='canceled'");
+  Check(test.restarts==0&&test.downloads==1,"Canceled download");
+  test.holdDownload=false;
+  await core.ExecuteScriptAsync("el('checkUpdates').click()");
+  await WaitJS("!el('updateDock').hidden");
+  await core.ExecuteScriptAsync("el('installUpdate').click()");
+  await WaitJS("el('updates').dataset.state==='restartFailed'");
+  Check(test.restarts==1&&test.downloads==2,"Restart handoff");
+  await core.ExecuteScriptAsync("el('done').click()");
+  await WaitJS("el('preferences').hidden");
+  Console.WriteLine("Windows offer, tray restore, notes, Later, cancellation and restart handoff passed.");
  }
  // The very first test window stays out of the way. On restore use the same
  // Show() behavior as the released app. SW_SHOWNOACTIVATE restores minimized
@@ -258,6 +342,7 @@ partial class JohnBoard {
   await core.ExecuteScriptAsync("document.getElementById('cancel').click()");
   await WaitJS("!document.querySelector('main').inert");
   await CheckPreferences();
+  await CheckOffer();
   await CheckDrop();
   Size=new Size(Pixels(720),Pixels(600));
   await WaitJS("innerWidth<720 && innerWidth>=708 && document.documentElement.scrollWidth<=innerWidth");
@@ -277,8 +362,7 @@ partial class JohnBoard {
     try{form.CheckRestart();}finally{form.Quit();}
     return;
    }
-   Check(form.UpdateCheckDue()&&form.schedule.Interval==21600000,"Enabled startup check");
-   form.schedule.Interval=StartupDelay;
+   Check(form.schedule.Interval==StartupDelay,"Startup interval");
    form.ShowInTaskbar=false;
    form.Opacity=0;
    form.Shown+=async delegate{

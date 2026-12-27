@@ -6,8 +6,8 @@ using System.Reflection;
 using System.Security.Cryptography;
 using System.Diagnostics;
 using System.Threading;
-[assembly: AssemblyVersion("1.7.0.0")]
-[assembly: AssemblyFileVersion("1.7.0.0")]
+[assembly: AssemblyVersion("1.8.0.0")]
+[assembly: AssemblyFileVersion("1.8.0.0")]
 
 internal static class Updates {
  internal static readonly Version Current=Assembly.GetExecutingAssembly().GetName().Version;
@@ -59,8 +59,10 @@ internal static class Updates {
   try{if(Directory.Exists(path))Directory.Delete(path,true);}
   catch(IOException){}catch(UnauthorizedAccessException){}
  }
- internal static string Stage(string store,bool host,string ticket,string zip,Version current){
+ internal static string Stage(string store,bool host,string ticket,string zip,Version current,CancellationToken cancel=default(CancellationToken)){
+  cancel.ThrowIfCancellationRequested();
   Version version=Verify(ticket,host,zip);
+  cancel.ThrowIfCancellationRequested();
   if(version<=current)return null;
   string target=Path.Combine(store,version.ToString());
   if(Directory.Exists(target)){
@@ -76,6 +78,7 @@ internal static class Updates {
    using(var archive=ZipFile.OpenRead(zip)){
     string prefix=host?"JohnBoardHost/":"JohnBoard/";
     foreach(var entry in archive.Entries){
+     cancel.ThrowIfCancellationRequested();
      var name=entry.FullName;
      if(!name.StartsWith(prefix,StringComparison.Ordinal)||name.Contains("\\")||name.Contains(":")||name.Contains("../"))throw new InvalidDataException();
      if(name.EndsWith("/"))continue;
@@ -89,17 +92,46 @@ internal static class Updates {
    if(AssemblyName.GetAssemblyName(Path.Combine(tmp,Exe(host))).Version!=version)throw new InvalidDataException("Wrong executable version.");
    foreach(string f in new[]{"node.exe","discord.json",host?"host.js":"server.js","update.js"})if(!File.Exists(Path.Combine(tmp,f)))throw new InvalidDataException();
    File.WriteAllText(Path.Combine(tmp,"release.sig"),ticket);
+   cancel.ThrowIfCancellationRequested();
    MoveStaged(tmp,target);
    return target;
   }finally{CleanTemporary(tmp);}
  }
  internal sealed class RateLimited : IOException {}
  internal sealed class Unavailable : IOException {}
- internal static string Check(string app,string store,bool host,Version current,Action<string> report=null){
+ internal sealed class ReleaseChanged : IOException {}
+ internal sealed class Offer {
+  internal readonly string Number,Notes;
+  internal string Page {get{return "https://github.com/Kesslur/JohnBoard-Desktop/releases/tag/v"+Number;}}
+  internal Offer(string number,string notes,Version current){
+   Version v;
+   if(!Version.TryParse(number,out v)||v.Build<0||v.Revision!=-1||v.ToString(3)!=number||v<=current)
+    throw new InvalidDataException("Invalid update version.");
+   Number=number;Notes=notes;
+  }
+ }
+ // A desktop check reads release metadata only. No archive can reach Stage
+ // without a separate request for the exact version shown in the offer.
+ internal static Offer Review(string app,string store,Version current,CancellationToken cancel){
+  var job=NewJob(store);
+  try{
+   Run(app,job,false,current,null,null,cancel);
+   var file=new FileInfo(Path.Combine(job,"offer.txt"));
+   if(!file.Exists)return null;
+   if(file.Length>24576)throw new InvalidDataException();
+   var parts=File.ReadAllText(file.FullName).Split(new[]{'\n'},2);
+   if(parts.Length!=2)throw new InvalidDataException();
+   return new Offer(parts[0],parts[1],current);
+  }finally{CleanTemporary(job);}
+ }
+ static string NewJob(string store){
   Directory.CreateDirectory(store);
   var job=Path.Combine(store,"check-"+Guid.NewGuid().ToString("N"));
   Directory.CreateDirectory(job);
-  try{
+  return job;
+ }
+ static void Run(string app,string job,bool host,Version current,Offer accepted,Action<string> report,CancellationToken cancel){
+   cancel.ThrowIfCancellationRequested();
    var psi=new ProcessStartInfo(Path.Combine(app,"node.exe"),"update.js");
    psi.UseShellExecute=false;psi.CreateNoWindow=true;psi.WorkingDirectory=app;
    psi.RedirectStandardOutput=true;psi.RedirectStandardError=true;
@@ -107,22 +139,41 @@ internal static class Updates {
    psi.EnvironmentVariables["JB_UPDATE_JOB"]=job;
    psi.EnvironmentVariables["JB_UPDATE_VERSION"]=current.ToString(3);
    psi.EnvironmentVariables["JB_UPDATE_KIND"]=host?"host":"desktop";
+   psi.EnvironmentVariables["JB_UPDATE_ACCEPTED"]=accepted==null?"":accepted.Number;
    using(var p=Process.Start(psi)){
     p.OutputDataReceived+=delegate(object sender,DataReceivedEventArgs e){
      if(e.Data=="downloading"&&report!=null)report("downloading");
     };
     p.BeginErrorReadLine();p.BeginOutputReadLine();
 
-    if(!p.WaitForExit(300000)){p.Kill();p.WaitForExit();throw new TimeoutException();}
-    p.WaitForExit(); // Flush the asynchronous progress callback before verification.
+    using(cancel.Register(delegate{
+     try{if(!p.HasExited)p.Kill();}catch(InvalidOperationException){}catch(System.ComponentModel.Win32Exception){}
+    })){
+     if(!p.WaitForExit(!host&&accepted==null?30000:300000)){p.Kill();p.WaitForExit();throw new TimeoutException();}
+     p.WaitForExit(); // Flush the asynchronous progress callback before verification.
+    }
+    cancel.ThrowIfCancellationRequested();
     if(p.ExitCode==4)throw new Unavailable();
     if(p.ExitCode==5)throw new RateLimited();
+    if(p.ExitCode==6)throw new ReleaseChanged();
     if(p.ExitCode!=0)throw new IOException("Cannot reach update feed.");
    }
+ }
+ internal static string Check(string app,string store,bool host,Version current,Action<string> report=null,Offer accepted=null,CancellationToken cancel=default(CancellationToken)){
+  if(!host&&accepted==null)throw new InvalidOperationException("Review the desktop release before downloading.");
+  if(host&&accepted!=null)throw new InvalidOperationException("A desktop offer cannot update the host.");
+  var job=NewJob(store);
+  try{
+   Run(app,job,host,current,accepted,report,cancel);
    var ticket=Path.Combine(job,"release.sig");
-   if(!File.Exists(ticket))return null;
+   if(!File.Exists(ticket)){
+    if(!host)throw new ReleaseChanged();
+    return null;
+   }
+   var signature=File.ReadAllText(ticket);
+   if(!host&&!signature.StartsWith(accepted.Number+"|",StringComparison.Ordinal))throw new InvalidDataException();
    if(report!=null)report("verifying");
-   return Stage(store,host,File.ReadAllText(ticket),Path.Combine(job,"release.zip"),current);
+   return Stage(store,host,signature,Path.Combine(job,"release.zip"),current,cancel);
   }finally{CleanTemporary(job);}
  }
 }
