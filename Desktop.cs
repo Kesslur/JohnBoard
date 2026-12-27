@@ -7,9 +7,9 @@ using Microsoft.Win32;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 
-class JohnBoard:Form {
+partial class JohnBoard:Form {
  const string RunKey=@"Software\Microsoft\Windows\CurrentVersion\Run";
- readonly string root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"JohnBoard");
+ readonly string root;
  readonly NotifyIcon tray=new NotifyIcon();
  readonly ToolStripMenuItem startup=new ToolStripMenuItem("Start with Windows");
  static readonly string Store=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"JohnBoard","updates");
@@ -102,19 +102,22 @@ class JohnBoard:Form {
  static extern int DwmSetWindowAttribute(IntPtr window,int attribute,ref int value,int size);
  protected override void OnHandleCreated(EventArgs e){
   base.OnHandleCreated(e);
+  EnableNativeResize();
   if(SystemInformation.HighContrast)return;
   // Unsupported DWM attributes leave the native Windows theme in place.
-  const int DarkMode=20,CaptionColor=35,TextColor=36;
-  int dark=1,caption=System.Drawing.ColorTranslator.ToWin32(BackColor),text=0x00FEF6F5;
+  const int DarkMode=20,CornerPreference=33,CaptionColor=35,TextColor=36;
+  int dark=1,square=1,caption=System.Drawing.ColorTranslator.ToWin32(BackColor),text=0x00FEF6F5;
   DwmSetWindowAttribute(Handle,DarkMode,ref dark,sizeof(int));
+  DwmSetWindowAttribute(Handle,CornerPreference,ref square,sizeof(int));
   if(DwmSetWindowAttribute(Handle,CaptionColor,ref caption,sizeof(int))==0)
    DwmSetWindowAttribute(Handle,TextColor,ref text,sizeof(int));
  }
- JohnBoard(){
-  Icon=System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath);Text="JohnBoard";Width=1350;Height=875;MinimumSize=new System.Drawing.Size(780,540);
-  StartPosition=FormStartPosition.CenterScreen;
+ JohnBoard(string dataDirectory=null){
+  root=dataDirectory??Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"JohnBoard");
+  Icon=System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath);Text="JohnBoard";
   BackColor=System.Drawing.Color.FromArgb(16,17,23);
   Directory.CreateDirectory(root);
+  ConfigureFrame();
   var menu=new ContextMenuStrip();
   menu.Items.Add("Open JohnBoard",null,delegate{RestoreWindow();});
   startup.Click+=delegate{SetStartup(!startup.Checked);};
@@ -132,7 +135,7 @@ class JohnBoard:Form {
   tray.Visible=true;
   Resize+=delegate{
    if(WindowState==FormWindowState.Minimized)Minimize();
-   else previous=WindowState;
+   else {previous=WindowState;FrameChanged();}
   };
   FormClosing+=(o,e)=>{
    if(!quitting&&e.CloseReason==CloseReason.UserClosing){e.Cancel=true;Minimize();}
@@ -164,12 +167,14 @@ class JohnBoard:Form {
  }
  void Quit(){
   if(quitting)return;
+  SaveWindowSize();
   quitting=true;schedule.Dispose();tray.Visible=false;tray.Dispose();
   if(web!=null)web.Dispose();
   if(server!=null&&!server.HasExited)server.Kill();
   Application.ExitThread();
  }
  void Minimize(){
+  SaveWindowSize();
   background=true;Hide();
   if(web==null||web.CoreWebView2==null)return;
   web.Visible=false;
@@ -183,7 +188,7 @@ class JohnBoard:Form {
   if(web!=null){
    web.Visible=true;
    if(web.CoreWebView2!=null){
-    web.CoreWebView2.Resume();SendUpdateState();
+    web.CoreWebView2.Resume();SendUpdateState();SendWindowState();
     try{web.CoreWebView2.MemoryUsageTargetLevel=CoreWebView2MemoryUsageTargetLevel.Normal;}catch(NotImplementedException){}
    }
   }
@@ -205,15 +210,21 @@ class JohnBoard:Form {
     ready=true;
    }
    if(background)return;
+   var legacy=Path.Combine(Path.GetDirectoryName(root),"Soundstack","WebView2");
+   await AttachBrowser("http://localhost:3847/",Directory.Exists(legacy)?legacy:Path.Combine(root,"WebView2"));
+  }catch(Exception e){
+   if(!quitting){MessageBox.Show(e.Message,"JohnBoard");Quit();}
+  }finally{loading=false;}
+ }
+ async System.Threading.Tasks.Task AttachBrowser(string url,string profile){
    web=new WebView2();
    web.DefaultBackgroundColor=BackColor;web.Dock=DockStyle.Fill;Controls.Add(web);
-   var legacy=Path.Combine(Path.GetDirectoryName(root),"Soundstack","WebView2");
-   var env=await CoreWebView2Environment.CreateAsync(null,Directory.Exists(legacy)?legacy:Path.Combine(root,"WebView2"),new CoreWebView2EnvironmentOptions("--autoplay-policy=no-user-gesture-required"));
+   var env=await CoreWebView2Environment.CreateAsync(null,profile,new CoreWebView2EnvironmentOptions("--autoplay-policy=no-user-gesture-required"));
    if(quitting)return;
    await web.EnsureCoreWebView2Async(env);
    if(quitting)return;
    var core=web.CoreWebView2;
-   const string url="http://localhost:3847/";
+   EnableCaption(core);
    core.Settings.AreDefaultContextMenusEnabled=false;
    core.NewWindowRequested+=(o,e)=>{e.Handled=true;if(e.Uri.StartsWith("https://discord.com/oauth2/authorize?"))Process.Start(e.Uri);};
    core.NavigationStarting+=(o,e)=>{if(!e.Uri.StartsWith(url))e.Cancel=true;};
@@ -221,6 +232,7 @@ class JohnBoard:Form {
     if(!e.Source.StartsWith(url))return;
     string msg;
     try{msg=e.TryGetWebMessageAsString();}catch(ArgumentException){return;}
+    if(string.IsNullOrEmpty(msg)||HandleWindowCommand(msg))return;
     if(msg=="updates:status"){SendUpdateState();return;}
     if(msg=="updates:check"){CheckUpdates(true);return;}
     if(msg.StartsWith("https://discord.com/oauth2/authorize?"))Process.Start(msg);
@@ -231,9 +243,6 @@ class JohnBoard:Form {
    };
    core.Navigate(url);
    if(background)Minimize();
-  }catch(Exception e){
-   if(!quitting){MessageBox.Show(e.Message,"JohnBoard");Quit();}
-  }finally{loading=false;}
  }
 }
 

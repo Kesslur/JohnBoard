@@ -7,6 +7,9 @@ require('./wire').client=()=>({close(){},async request(m){
  if(m.op==='connect')return {channels:[]}
  if(m.op==='join')return {joined:true}
  if(m.op==='checkUpload'&&m.channel==='89')return {error:'unsupported'}
+ if(m.op==='catalog'&&m.artwork&&m.channel==='88'){
+  return {...library.run('55',m.uid,m),artwork:{guild:'55',hostVersion:'1.5.0'}}
+ }
  return library.run('55',m.uid,m)
 }})
 global.fetch=async(url,options)=>({json:async()=>{

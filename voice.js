@@ -73,7 +73,7 @@ function install({app,db,q,get}){
    if(op==='stop'||op==='volume')return s.sendStatus(200)
    if(op==='connect'){
     if(!reply||reply.error==='offline')return s.json({...info,offline:true,reason:reply?'The voice host is connected but Discord is not ready. Try again shortly.':remote.reason()})
-    if(Array.isArray(reply.channels))return s.json({...info,reason:reply.reason,channels:reply.channels})
+    if(Array.isArray(reply.channels))return s.json({...info,reason:reply.reason,hostVersion:reply.hostVersion,channels:reply.channels})
    }
    if(!reply)return s.status(503).send(remote.reason())
    if(reply.error)return s.status(409).send(({deafened:'Undeafen in Discord to play. Your microphone can stay muted.',busy:'Bot busy in another channel.',channel:'Check Discord voice for channel availability.',rate:'Please wait before trying again.'})[reply.error]||'Voice playback failed. Check bot permissions.')
@@ -96,7 +96,7 @@ function install({app,db,q,get}){
    if(op==='checkUpload'&&result?.error==='unsupported')return {legacy:true}
    if(!result||result.error||result.relink||result.pair){
     const reason=result?.relink?'Link Discord again.':({channel:'Check Discord voice for channel availability.',denied:'Only the uploader can change this sound.',full:'Server library full.',disk:'Host storage is low.',missing:'Sound removed.'})[result?.error]||'Cannot reach the server library.'
-    throw Object.assign(Error(reason),{shared:true})
+    throw Object.assign(Error(reason),{shared:true,unavailable:!result||result.error==='offline'})
    }
    return result
   }
@@ -104,23 +104,29 @@ function install({app,db,q,get}){
  })
  async function catalog(r){
   const items=[]
-  let version
+  let version,artwork
   do{
-   const page=await r.call('catalog',{offset:items.length})
+   const page=await r.call('catalog',{offset:items.length,artwork:items.length===0})
    if(!page.items||version&&version!==page.version)throw Object.assign(Error('Library changed. Refresh to retry.'),{shared:true})
+   if(!items.length)artwork=page.artwork
    version=page.version
    items.push(...page.items)
    if(page.items.length<100)break
   }while(items.length<1000)
-  return {items,version}
+  return {items,version,artwork}
  }
  shared.get('/list',async(r,s)=>{
-  const {items,version}=await catalog(r)
+  const {items,version,artwork}=await catalog(r)
   const prefs=q('select fav,recent from prefs where person=? and clip=?')
   for(const a of items)Object.assign(a,{icon:'music'},prefs.get(r.uid,a.id))
-  s.json({owner:r.uid,board:r.query.room,boards:[],name:r.user.name,auth:true,items,version})
+  s.json({owner:r.uid,board:r.query.room,boards:[],name:r.user.name,auth:true,items,version,artwork})
  })
- shared.get('/changes',async(r,s)=>s.send((await r.call('catalog',{version:r.query.version})).version))
+ shared.get('/changes',async(r,s)=>{
+  const details=r.query.art==='1'
+  const {version,artwork}=await r.call('catalog',{version:r.query.version,artwork:details})
+  if(details)return s.json({version,artwork})
+  s.send(version)
+ })
  shared.get('/audio/:id',async(r,s)=>s.send(decode(Buffer.from((await r.call('preview',{id:r.params.id})).audio,'base64'))))
  shared.post('/add',async(r,s)=>{
   if(!Buffer.isBuffer(r.body)||!r.body.length||r.body.length%2)return s.sendStatus(400)
@@ -146,7 +152,7 @@ function install({app,db,q,get}){
   s.sendStatus(200)
  })
  shared.delete('/remove/:id',async(r,s)=>{await r.call('remove',{id:r.params.id});s.sendStatus(200)})
- shared.use((e,r,s,next)=>e instanceof DuplicateSound?next(e):s.status(409).send(e.shared?e.message:'Server library unavailable.'))
+ shared.use((e,r,s,next)=>e instanceof DuplicateSound?next(e):s.status(e.unavailable?503:409).send(e.shared?e.message:'Server library unavailable.'))
  return {router,close,save,forget}
 }
 module.exports={install,protect}

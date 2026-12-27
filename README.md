@@ -31,9 +31,9 @@ The top card shows your current library. The player stays visible as you scroll.
 
 The middle panel groups **All sounds**, **Favorites**, **Recently played**, search, tags and sorting. Press **/** to search by name or tag. Click a tag to add or remove it from the filter. **Tags** opens the complete list. Select **All sounds** to clear filters and return to the default order.
 
-Rows show the sound name, duration, tags and waveform. Play sends the clip to the selected voice channel. Headphones let you preview it privately. Star a favorite or choose **Edit** to change your uploads. Open the gear for sound slots and updates.
+Rows show the sound name, duration, tags and waveform. Play sends the clip to the selected voice channel. Headphones let you preview it privately. Star a favorite or choose **Edit** to change your uploads. Open the gear to manage your Discord account, see sound slots and check for updates.
 
-With desktop and host v1.3.3 or newer, opening a server shows its icon and banner in the library header. The host includes available image hashes with eligible channels. The desktop loads the selected server’s images from [Discord’s CDN](https://docs.discord.com/developers/reference#image-formatting). The waveform stays visible on personal boards and whenever a banner is unavailable. Reopen the channel to refresh its artwork after a host update.
+With desktop and host v1.5.0 or newer, the library checks for updated icon and banner hashes during its regular refresh. The desktop loads images from [Discord’s CDN](https://docs.discord.com/developers/reference#image-formatting), tries PNG if WebP fails and uses a waveform when there is no banner. **Settings → Server artwork** shows the host version when available and offers a manual refresh. If the host sends neither artwork nor a version, use **Check for updates** on the bot PC. Keep the server open in JohnBoard. No new sign-in or bot invite is needed.
 
 ## Share sounds
 
@@ -56,6 +56,8 @@ No dedicated host or cloud storage account is needed. Public Hyperswarm discover
 
 Launch JohnBoard.exe once from its permanent folder. Windows sign-in starts it quietly by default for that user. Right-click the JohnBoard tray icon to toggle Start with Windows or choose Quit JohnBoard. Minimize and Close both hide the window. Click the tray icon or launch the EXE again to reopen it.
 
+Drag the top bar to move the window or double-click it to maximize and restore. JohnBoard remembers the last window size and maximized state. Older WebView2 runtimes can use the standard Windows caption.
+
 At sign-in, a valid profile with joined boards resumes peer sync. The desktop viewer loads only when opened. While minimized, shared boards stay connected. Idle windows request suspension and stop refreshing. An expired session may require signing in again.
 
 ## Automatic updates
@@ -70,5 +72,5 @@ For older host installations, see the [one-time setup for manual checks](HOST.md
 ### Publishing a release
 
 1. Increase the three-part version in package.json, package-lock.json and the assembly attributes in Updates.cs. Keep release-public.xml unchanged.
-2. Build both apps with build.ps1 and build-host.ps1. Run python host-pack.py followed by python pack.py and sign-release.ps1 on the signing PC. The non-exportable signing key belongs to the Windows account that created it. Losing the key requires a manual upgrade to establish a new signing key.
+2. Build both apps with build.ps1 and build-host.ps1. Run python test-window.py for the isolated Windows frame test, python test-layout.py for the library and artwork, and node test-voice.cjs for the bot. Run python host-pack.py followed by python pack.py and sign-release.ps1 on the signing PC. The non-exportable signing key belongs to the Windows account that created it. Losing the key requires a manual upgrade to establish a new signing key.
 3. Run test-updates.ps1. Create a draft GitHub release tagged vMAJOR.MINOR.PATCH with JohnBoard-Windows.zip, JohnBoard-Host-Windows.zip and both corresponding .zip.sig files. Verify all four assets and publish as the latest stable release. Repeat for Kesslur/JohnBoard-Desktop using only JohnBoard-Windows.zip and its signature. Never publish JohnBoard-Host-PRIVATE.zip.

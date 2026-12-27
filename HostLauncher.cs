@@ -205,7 +205,7 @@ class JohnBoardHost : ServiceBase {
   else Sc("create "+NameId+" binPath= \"\\\""+exe+"\\\" --service\" start= demand obj= \"NT SERVICE\\"+NameId+"\" DisplayName= \"JohnBoard Voice Host\"");
   Secure(Root,false);Secure(Data,true);
   if(!String.Equals(Source.TrimEnd('\\'),Root,StringComparison.OrdinalIgnoreCase)){
-   foreach(string item in new[]{"node.exe","JohnBoardHost.exe","host.js","identity.js","update.js","wire.js","storage.js","discord.json","NODE-LICENSE"})
+   foreach(string item in new[]{"node.exe","JohnBoardHost.exe","host.js","identity.js","update.js","wire.js","storage.js","discord.json","package.json","NODE-LICENSE"})
     File.Copy(Path.Combine(Source,item),Path.Combine(Root,item),true);
    CopyTree(Path.Combine(Source,"node_modules"),Path.Combine(Root,"node_modules"));
    if(!key.StartsWith(Root+"\\",StringComparison.OrdinalIgnoreCase))File.Copy(key,Path.Combine(Root,"operator.key"),true);

@@ -27,6 +27,9 @@ banner = '''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 320">
 <path d="M0 270L300 224L690 270L960 210V320H0Z" fill="#17123e"/></svg>'''
 errors = []
 assets = []
+art = {}
+changes = []
+restart = []
 
 
 def intercept(route):
@@ -38,12 +41,18 @@ def intercept(route):
                                            name='Avery', items=items, version='1'))
         if path == '/api/voice/connect':
             return route.fulfill(json=dict(id='1', channels=[room]))
+        if path == '/api/changes':
+            changes.append(uri.query)
+            if restart:
+                restart.pop()
+                return route.fulfill(status=503, body='Host restarting')
+            return route.fulfill(json=dict(version='1', artwork=art.get('latest')))
         if path.startswith('/api/'):
             return route.fulfill(body='1')
         return route.continue_()
     if uri.netloc == 'cdn.discordapp.com' and path.startswith(('/icons/', '/banners/')):
         assets.append(path)
-        if '/56/' in path:
+        if '/56/' in path or ('/59/' in path and path.endswith('.webp')):
             return route.fulfill(status=404, body='')
         return route.fulfill(content_type='image/svg+xml', body=icon if path.startswith('/icons/') else banner)
     errors.append('Unexpected network request ' + uri.netloc)
@@ -70,8 +79,17 @@ def check_layout(page, scrolled=False):
       separate(['#status','#stop','#mute','#volume','#voice'])
       if (controls.some(r=>r.top<0 || r.bottom>innerHeight))
         problems.push('Player is offscreen')
+      for (const id of ['stop','mute','volume','voice','settings','maximize']) {
+        const button=document.getElementById(id), p=button.getBoundingClientRect()
+        if(!button.contains(document.elementFromPoint(p.x+p.width/2,p.y+p.height/2)))problems.push('Covered button '+id)
+      }
+      const center=box('.brand')
+      if(Math.abs(center.left+center.width/2-innerWidth/2)>2)problems.push('Title not centered')
+      if(box('#hero').width>900.5 || box('#hero').width!==box('#grid').width)problems.push('Card alignment')
+      if(innerWidth>=700 && Math.abs(box('#hero').height-224)>1)problems.push('Unexpected player height')
       if (!scrolled) {
-        separate(['#account','#settings'])
+        separate(['.libraries button:not([hidden])','.brand img','#settings','#minimize','#maximize','#closeWindow',
+          ...(innerWidth>480?['.brand']:[]),...(innerWidth>560?['#version']:[])])
         separate(['#search','#filter','#sort','#nav'])
         separate(['article .play','article .preview','article [data-fav]','article .more'])
         if (box('#hero').bottom>box('#filters').top || box('#filters').bottom>box('#grid').top)
@@ -125,19 +143,20 @@ try:
         page.add_init_script('''window.chrome.webview = {
           addEventListener(_,cb){this.receive = cb},
           postMessage(msg){
-            if(msg==='updates:status') this.receive({data:'update|current|1.4.0|'})
+            if(msg==='updates:status') this.receive({data:'update|current|1.5.0|'})
+            if(msg==='window:status') this.receive({data:'window|normal'})
           }
         }''')
         page.goto(url)
         page.click('[data-room]')
-        expect(page.locator('.topbar #version')).to_contain_text('1.4.0')
+        expect(page.locator('.topbar #version')).to_contain_text('1.5.0')
         expect(page.locator('#hero h1')).to_have_text(room['server'])
         for selector in ['#serverIcon', '#serverBanner']:
             expect(page.locator('#hero ' + selector)).to_be_visible()
             page.wait_for_function('s=>document.querySelector(s).naturalWidth>0', arg=selector)
         assert any(p.startswith('/icons/55/' + room['icon']) for p in assets)
         assert any(p.startswith('/banners/55/' + room['banner']) for p in assets)
-        for width, height in [(1320, 830), (950, 540), (780, 540), (390, 844)]:
+        for width, height in [(1320, 830), (950, 540), (780, 540), (666,490), (390, 844)]:
             page.set_viewport_size(dict(width=width, height=height))
             page.evaluate('scrollTo(0,0)')
             check_layout(page)
@@ -146,6 +165,8 @@ try:
             page.evaluate('scrollTo(0,900)')
             assert page.evaluate('scrollY') > 0
             check_layout(page, scrolled=True)
+            if width == 780:
+                page.screenshot(path='layout-scroll.png')
         page.set_viewport_size(dict(width=1100, height=720))
         page.evaluate('scrollTo(0,0)')
         check_filters(page)
@@ -172,6 +193,39 @@ try:
             expect(page.locator('#hero #serverBanner, #hero #serverIcon').filter(visible=True)).to_have_count(0)
         assert any('/56/' in path for path in assets)
         assert all('/55/' in path or '/56/' in path for path in assets)
+        # A legacy host supplies no artwork. A rolling host update must
+        # hydrate the same open library with no manual reconnect or join.
+        room.update(guild='59',id='59',icon=None,banner=None,server='Studio')
+        page.click('#voice')
+        page.click('[data-room]')
+        expect(page.locator('#hero h1')).to_have_text(room['server'])
+        page.click('#settings')
+        expect(page.locator('#artStatus')).to_contain_text('check for updates')
+        expect(page.locator('#account')).to_contain_text('Avery')
+        page.click('#done')
+        restart.append(True)
+        art['latest']=dict(guild='59',icon='a_'+'1'*32,banner='2'*32,hostVersion='1.5.0')
+        expect(page.locator('#serverIcon')).to_be_visible(timeout=14000)
+        expect(page.locator('#serverBanner')).to_be_visible()
+        assert changes[-1]=='art=1&version=1&room=59',changes[-1]
+        assert page.locator('#serverBanner').get_attribute('src').endswith('.png?size=1024')
+        assert len([p for p in assets if '/59/' in p])==4
+        page.click('#settings')
+        expect(page.locator('#artStatus')).to_have_text('Host v1.5.0 · Icon and banner loaded.')
+        page.click('#done')
+        art['latest'].pop('banner')
+        expect(page.locator('#serverBanner')).to_be_hidden(timeout=8000)
+        expect(page.locator('#serverIcon')).to_be_visible()
+        assert len([p for p in assets if '/59/' in p])==4
+        page.evaluate("updateArtwork(destination,{guild:'60',icon:'b'.repeat(32)})")
+        assert '/59/' in page.locator('#serverIcon').get_attribute('src')
+        room.update(icon='2'*32,banner='3'*32)
+        page.click('#settings')
+        page.click('#refreshArt')
+        expect(page.locator('#serverBanner')).to_be_visible()
+        assert room['banner'] in page.locator('#serverBanner').get_attribute('src')
+        page.click('#done')
+        art.clear()
         page.click('#voice')
         page.click('#personal')
         expect(page.locator('#peers')).to_be_visible()
@@ -185,7 +239,7 @@ try:
           data.items[0].tags = Array.from({length:28},(_,i)=>'tag'+i).join(', ')
           render()
         }""")
-        for width in [1320,780,520,390]:
+        for width in [1320,780,666,620,550,520,390]:
             page.set_viewport_size(dict(width=width, height=820))
             check_layout(page)
             assert page.locator('#tagList').bounding_box()['height'] <= 66

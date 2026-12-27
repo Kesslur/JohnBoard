@@ -81,7 +81,7 @@ with sync_playwright() as pw:
   page.wait_for_selector('a.invite')
   assert page.locator('#botSecret').count()==0
   assert 'client_id=1584252580127711346' in page.locator('a.invite').get_attribute('href')
-  page.route('**/api/voice/connect',lambda route:route.fulfill(json={'id':'123','name':'Test bot','channels':[{'name':'Studio','id':'88','server':'BPD','channel':'Vice City'}]}))
+  page.route('**/api/voice/connect',lambda route:route.fulfill(json={'id':'123','name':'Test bot','channels':[{'name':'Studio','id':'88','server':'Afterglow','channel':'Lounge'}]}))
   page.route('**/api/voice/play/**',lambda route:route.fulfill(status=200,body='OK'))
   page.evaluate("window.dispatchEvent(new Event('focus'))")
   page.wait_for_selector('[data-room]')
@@ -92,6 +92,11 @@ with sync_playwright() as pw:
   page.click('[data-room]')
   page.wait_for_function("data.board==='88' && !dlg.open")
   assert page.evaluate('data.items.length')==0
+  assert page.evaluate('destination.hostVersion')=='1.5.0'
+  assert page.evaluate('destination.guild')=='55'
+  refreshed=page.evaluate('async()=> (await api("changes?art=1&version="+revision)).json()')
+  assert refreshed['artwork']==dict(guild='55',hostVersion='1.5.0')
+  assert refreshed['version']==page.evaluate('async()=> (await api("changes?version="+revision)).text()')
   page.evaluate("async()=>{await api('add?name=Shared',new Int16Array(48000));await reload()}")
   page.wait_for_selector('article:has-text("Shared")')
   page.click('[data-fav]')
@@ -113,6 +118,7 @@ with sync_playwright() as pw:
   login(other)
   assert other.evaluate('data.items.length')==1000
   other.click('#cancel')
+  other.click('#settings')
   other.click('#account')
   with other.expect_navigation():
    other.click('#submit')

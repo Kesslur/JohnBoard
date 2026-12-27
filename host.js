@@ -3,6 +3,7 @@ const D=require('discord.js'),V=require('@discordjs/voice')
 const {Readable}=require('node:stream')
 const {decode}=require('./storage')
 const config=require('./discord.json')
+const hostVersion=require('./package.json').version
 const {serve}=require('./wire')
 const identity=require('./identity')
 function authorization(db,resolver){
@@ -25,6 +26,33 @@ function authorization(db,resolver){
 function guildImage(hash){
  return typeof hash==='string'&&/^(?:a_)?[a-f0-9]{32}$/i.test(hash)?hash:undefined
 }
+// A gateway guild may be partial at startup. Fill gaps once per guild, never
+// once per listener or catalog poll. A slow Discord request cannot hold up voice.
+function guildArtwork(bot){
+ const cache=new Map()
+ const invalidate=g=>cache.delete(g.id)
+ bot.on('guildUpdate',invalidate)
+ bot.on('guildDelete',invalidate)
+ return c=>{
+  const id=c.guildId,icon=guildImage(c.guild.icon),banner=guildImage(c.guild.banner)
+  let saved=cache.get(id)
+  if(saved&&(saved.icon!==icon||saved.banner!==banner||saved.until<=Date.now())){
+   cache.delete(id)
+   saved=null
+  }
+  if(!saved&&(!icon||!banner)&&bot.rest&&/^\d{1,20}$/.test(id)){
+   saved={icon,banner,until:Date.now()+60000}
+   cache.set(id,saved)
+   bot.rest.get(D.Routes.guild(id),{signal:AbortSignal.timeout(6000)}).then(g=>{
+    if(g?.id!==id||cache.get(id)!==saved)return
+    saved.extraIcon=guildImage(g.icon)
+    saved.extraBanner=guildImage(g.banner)
+    saved.until=Date.now()+600000
+   }).catch(()=>{}) // Keep the gateway values and retry after backoff.
+  }
+  return {guild:id,icon:icon||saved?.extraIcon,banner:banner||saved?.extraBanner}
+ }
+}
 function stereo(pcm){
  const out=Buffer.alloc(pcm.length*4)
  for(let i=0;i<pcm.length;i+=2){
@@ -35,6 +63,7 @@ function stereo(pcm){
 }
 function playback(bot,voice=V,db=new (require('node:sqlite').DatabaseSync)(':memory:')){
  const library=require('./storage').serverLibrary(db)
+ const artwork=guildArtwork(bot)
  const active=new Map(),recent=new Map()
  function inspect(uid){
   const found=[]
@@ -76,10 +105,9 @@ function playback(bot,voice=V,db=new (require('node:sqlite').DatabaseSync)(':mem
   if(!bot.isReady())return {error:'offline'}
   if(m.op==='connect'){
    const {found,reason}=inspect(uid)
-   return {reason,channels:found.map(c=>({
+   return {reason,hostVersion,channels:found.map(c=>({
     id:c.id,deafened:!!c.guild.voiceStates.cache.get(uid)?.selfDeaf,
-    guild:c.guildId,server:c.guild.name,channel:c.name,name:c.guild.name+' / '+c.name,
-    icon:guildImage(c.guild.icon),banner:guildImage(c.guild.banner)
+    server:c.guild.name,channel:c.name,name:c.guild.name+' / '+c.name,...artwork(c)
    }))}
   }
   const level=Math.max(0,Math.min(1,Number(m.volume)||0))
@@ -96,6 +124,11 @@ function playback(bot,voice=V,db=new (require('node:sqlite').DatabaseSync)(':mem
   if(m.op==='play'&&c.guild.voiceStates.cache.get(uid)?.selfDeaf)return {error:'deafened'}
   // Older desktops send join when opening a library. Acknowledge without joining.
   if(m.op==='join')return {joined:true}
+  // Include artwork even when the library revision is unchanged. The client
+  // can pick up a host update or a changed Discord image without a new login.
+  if(m.op==='catalog'&&m.artwork===true){
+   return {...library.run(c.guildId,uid,m),artwork:{...artwork(c),hostVersion}}
+  }
   if(m.op!=='play')return library.run(c.guildId,uid,m)
   if(Date.now()-(recent.get(uid)||0)<350)return {error:'rate'}
   recent.set(uid,Date.now())

@@ -6,6 +6,23 @@
  const button=document.getElementById('checkUpdates')
  const label=button.querySelector('span')
  const status=document.getElementById('updateStatus')
+ const frame=document.documentElement
+ const zoom=document.getElementById('maximize')
+ function windowState(state){
+  const maximized=state==='maximized'
+  frame.classList.add('desktop')
+  frame.classList.toggle('maximized',maximized)
+  document.getElementById('windowButtons').hidden=false
+  zoom.textContent=maximized?'\uE923':'\uE922'
+  zoom.title=maximized?'Restore down':'Maximize'
+  zoom.setAttribute('aria-label',zoom.title)
+ }
+ for(const id of ['minimize','maximize','closeWindow']){
+  document.getElementById(id).onclick=event=>{
+   if(event.detail)event.currentTarget.blur()
+   bridge.postMessage('window:'+id)
+  }
+ }
  const phases={
   checking:'Checking GitHub…',
   downloading:'Downloading…',
@@ -33,6 +50,7 @@
   if(typeof event.data!=='string')return
   const [type,state,installed,ready]=event.data.split('|')
   if(type==='update')render(state,installed,ready)
+  if(type==='window')windowState(state)
  })
  button.onclick=()=>{
   if(button.disabled)return
@@ -40,4 +58,5 @@
   bridge.postMessage('updates:check')
  }
  bridge.postMessage('updates:status')
+ bridge.postMessage('window:status')
 })()

@@ -10,18 +10,27 @@
 <body>
 <header class="topbar">
   <div class="libraries">
-    <button id="personalLibrary" hidden><i data-lucide="folder"></i><b>Personal library</b></button>
-    <button id="peers" title="Manage shared boards"><i data-lucide="users"></i><b>Boards</b></button>
+    <button id="personalLibrary" aria-label="Personal library" title="Personal library" hidden><svg class="folder" viewBox="0 0 18 17" fill="none" stroke="currentColor" stroke-linejoin="round"><path d="M1 3 Q1 2 2 2 H7 L9 4 H16 Q17 4 17 5 V14 Q17 15 16 15 H2 Q1 15 1 14 Z M1 6.5 H17"/></svg><b>Personal library</b></button>
+    <button id="peers" title="Manage shared boards" aria-label="Manage shared boards"><i data-lucide="folder-closed"></i><b>Boards</b></button>
     <select id="board" aria-label="Soundboard" hidden></select>
   </div>
   <div class="brand"><img src="/JohnBoard.ico" alt="">JohnBoard <span id="version"></span></div>
   <div class="profile">
-    <button id="account" class="discord"></button>
-    <button id="settings" title="Settings" aria-label="Settings" aria-expanded="false" aria-controls="preferences"><i data-lucide="settings"></i></button>
+    <button id="settings" title="Settings" aria-label="Settings" aria-expanded="false" aria-controls="preferences"><span class="symbol" aria-hidden="true">&#xE713;</span></button>
+    <div id="windowButtons" hidden>
+      <button id="minimize" class="symbol" title="Minimize to tray" aria-label="Minimize to tray">&#xE921;</button>
+      <button id="maximize" class="symbol" title="Maximize" aria-label="Maximize">&#xE922;</button>
+      <button id="closeWindow" class="symbol" title="Close to tray" aria-label="Close to tray">&#xE8BB;</button>
+    </div>
   </div>
   <section id="preferences" hidden aria-label="Settings">
     <div class="sectionTitle"><h2>Settings</h2><button id="done">Done</button></div>
+    <div class="accountRow">Discord<button id="account" class="discord"></button></div>
     <div id="usage"></div>
+    <section id="artInfo" hidden>
+      <div class="artLine"><b>Server artwork</b><button id="refreshArt" type="button" title="Refresh server artwork" aria-label="Refresh server artwork"><i data-lucide="refresh-cw"></i></button></div>
+      <p id="artStatus" role="status"></p>
+    </section>
     <section id="updates" hidden>
       <button type="button" id="checkUpdates"><i data-lucide="refresh-cw"></i><span>Check for updates</span></button>
       <div id="updateStatus" role="status" aria-live="polite"></div>
@@ -30,27 +39,35 @@
 </header>
 <main>
   <section id="hero" aria-label="Current library">
-    <canvas aria-hidden="true"></canvas>
     <img id="serverBanner" alt="" referrerpolicy="no-referrer" hidden>
-    <div id="avatar">
-      <span id="initials" aria-hidden="true"></span>
-      <img id="serverIcon" alt="" referrerpolicy="no-referrer" hidden>
-    </div>
-    <div id="libraryTitle">
-      <small id="libraryKind">Personal library</small>
-      <h1>My sounds</h1>
+    <div id="transport">
+      <div id="status" role="status" aria-atomic="true"></div>
       <div id="serverStats"></div>
+      <button id="stop" aria-label="Stop playback" title="Stop playback (Esc)"><span class="symbol" aria-hidden="true">&#xE71A;</span><b>Stop</b></button>
     </div>
-  </section>
-  <section id="player" aria-label="Playback controls">
-    <div id="status" role="status" aria-atomic="true"></div>
-    <button id="stop" aria-label="Stop playback" title="Stop playback (Esc)"><i data-lucide="square"></i> <b>Stop</b></button>
-    <div id="level">
-      <button id="mute" aria-label="Mute Discord clips" title="Mute Discord clips"><i data-lucide="volume-2"></i></button>
-      <input id="volume" aria-label="Discord volume" title="Discord volume" type="range" value="70">
-      <output id="volumeValue" for="volume">70%</output>
+    <div id="identity">
+      <canvas aria-hidden="true"></canvas>
+      <div id="avatar">
+        <span id="initials" aria-hidden="true"></span>
+        <img id="serverIcon" alt="" referrerpolicy="no-referrer" hidden>
+      </div>
+      <div id="libraryTitle">
+        <small id="libraryKind">Personal library</small>
+        <h1>My sounds</h1>
+      </div>
     </div>
-    <button id="voice" class="primary"><i data-lucide="radio"></i><b>Discord voice</b><i data-lucide="chevron-down"></i></button>
+    <div id="player" role="group" aria-label="Playback controls">
+      <div class="control"><span>Discord audio</span>
+        <button id="mute" aria-label="Mute Discord clips" title="Mute Discord clips"><i data-lucide="volume-2"></i>Mute</button>
+      </div>
+      <div class="control"><label for="volume">Volume</label>
+        <div id="level">
+          <input id="volume" aria-label="Discord volume" title="Discord volume" type="range" value="70">
+          <output id="volumeValue" for="volume">70%</output>
+        </div>
+      </div>
+      <button id="voice" class="primary"><i data-lucide="radio"></i><b>Discord voice</b><i data-lucide="chevron-down"></i></button>
+    </div>
   </section>
   <section id="filters" aria-label="Find sounds">
     <div class="filterLine">
@@ -65,11 +82,11 @@
   </section>
   <div class="sectionTitle">
     <h2 id="listTitle">Sounds</h2><span id="count"></span>
-    <button id="add"><i data-lucide="file-up"></i>Add sounds</button>
+    <button id="add"><span class="symbol" aria-hidden="true">&#xE8E5;</span>Add sounds</button>
   </div>
   <section id="grid" aria-labelledby="listTitle"></section>
 </main>
-<dialog><form id="form"><h2></h2><div id="body"></div><div id="actions"></div></form></dialog>
+<dialog aria-labelledby="dialogTitle" closedby="closerequest"><form id="form"><h2 id="dialogTitle"></h2><div id="body"></div><div id="actions"></div></form></dialog>
 <div id="toast" role="status"></div>
 <script src="icons.js"></script><script src="art.js"></script><script src="voice.js"></script><script src="app.js"></script><script src="updates.js"></script>
 </body>

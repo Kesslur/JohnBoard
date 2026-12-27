@@ -33,6 +33,7 @@ function chooseVoice(info){
   const b=e.target.closest('[data-room]')
   if(!b)return
   const target=info.channels[b.dataset.room]
+  target.hostVersion=info.hostVersion
   voicePoll?.cancel()
   const prior=destination
   modal('Opening '+target.name,'<p>Loading shared sounds…</p>')
@@ -43,8 +44,8 @@ function chooseVoice(info){
    destination=target
    selected=[];view=0;query.value='';sort.selectedIndex=0
    await reload()
-   voiceStatus();status();dlg.close()
-  }catch(e){destination=prior;chooseVoice({...info,offline:true,reason:e.message})}
+   voiceStatus();status();scrollTo(0,0);dlg.close()
+  }catch(e){destination=prior;voiceStatus();chooseVoice({...info,offline:true,reason:e.message})}
  }
  draw()
 }

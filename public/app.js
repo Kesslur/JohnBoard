@@ -33,7 +33,7 @@ async function api(path,obj,method='POST',signal){
   }
   throw Error('The library changed. Try again.')
  }
- if(!r.ok)throw Error(await r.text())
+ if(!r.ok)throw Object.assign(Error(await r.text()),{unavailable:r.status===503})
  return r
 }
 const split=t=>[...new Set(t.split(',').map(a=>a.trim().toLowerCase()).filter(Boolean))]
@@ -47,6 +47,7 @@ async function reload(){
  const d=await (await api('list')).json()
  if(target!==destination)return
  if(data?.owner&&d.owner!==data.owner)return location.reload()
+ if(target&&d.artwork)updateArtwork(target,d.artwork)
  if(JSON.stringify(data)===JSON.stringify(d))return
  data=d;scheduleRefresh();guest=d.owner.startsWith('guest-')
  const picker=el('board')
@@ -55,7 +56,7 @@ async function reload(){
  const room=d.boards.find(b=>b.id===guild)
  el('peers').hidden=!!destination
  el('personalLibrary').hidden=!destination
- el('peers').innerHTML=icon('users')+'<b>'+(room?(room.pending?'Syncing '+room.pending:room.online?room.online+' connected':room.issue?'Offline':'Waiting for peers'):'Boards')+'</b>'
+ el('peers').innerHTML=icon('folder-closed')+'<b>'+(room?(room.pending?'Syncing '+room.pending:room.online?room.online+' connected':room.issue?'Offline':'Waiting for peers'):'Shared boards')+'</b>'
  picker.innerHTML='<option value="">Personal library</option>'+d.boards.map(g=>'<option value="'+esc(g.id)+'">'+esc(g.name)+'</option>').join('')
  picker.value=guild
  const name=destination?.server||room?.name||'Personal library'
@@ -66,7 +67,7 @@ async function reload(){
  el('initials').textContent=destination?initials.toUpperCase():''
  if(!destination)el('initials').innerHTML=icon(guild?'users':'library')
  el('add').disabled=!!d.offline
- el('add').innerHTML=icon('file-up')+(destination?'Upload sounds':'Add sounds')
+ el('add').innerHTML='<span class="symbol" aria-hidden="true">&#xE8E5;</span>'+(destination?'Upload sounds':'Add sounds')
 
  el('account').title=guest?'Link Discord':d.name
  el('account').innerHTML=discord+'<b>'+esc(guest?(d.auth?'Link Discord':'Local guest'):d.name)+'</b>'
@@ -113,7 +114,11 @@ function more(){
  draw()
  if(limit<shown.length&&grid.getBoundingClientRect().bottom<innerHeight+200)requestAnimationFrame(more)
 }
-onscroll=()=>{if(limit<shown.length&&grid.getBoundingClientRect().bottom<innerHeight+300)more()}
+onscroll=()=>{
+ document.documentElement.classList.toggle('scrolled',scrollY>2)
+ document.documentElement.classList.toggle('pinned',scrollY>=(innerWidth<=650?80:92))
+ if(limit<shown.length&&grid.getBoundingClientRect().bottom<innerHeight+300)more()
+}
 function status(){
  const a=data.items.find(x=>x.id===current)
  const label=a?(previewing?'Preview · ':'Discord · ')+a.name:destination?'Ready for Discord':'No channel'
@@ -121,7 +126,7 @@ function status(){
  indicator.title=a||destination?label:'Choose a Discord channel'
  indicator.classList.toggle('ready',!!destination||!!a)
  indicator.innerHTML='<i></i><b>'+esc(label)+'</b>'
- el('player').classList.toggle('playing',!!a)
+ el('hero').classList.toggle('playing',!!a)
  document.querySelectorAll('article.playing,#a'+(current||'none')).forEach(node=>{
  const on=node.id==='a'+current;node.classList.toggle('playing',on);node.querySelector('.play').innerHTML=icon(on&&!previewing?'square':'play');node.querySelector('.preview').innerHTML=icon(on&&previewing?'square':'headphones')
  })
@@ -157,7 +162,8 @@ async function play(a,preview=false){
 el('stop').onclick=()=>stop()
 function volumeDisplay(){
  const mute=el('mute')
- mute.innerHTML=icon(+volume.value?'volume-2':'volume-x')
+ mute.innerHTML=icon(+volume.value?'volume-2':'volume-x')+'<b>'+(+volume.value?'Mute':'Unmute')+'</b>'
+ mute.setAttribute('aria-pressed',String(!+volume.value))
  mute.title=+volume.value?'Mute Discord clips':'Unmute Discord clips'
  mute.setAttribute('aria-label',mute.title)
  el('volumeValue').textContent=volume.value+'%'
@@ -180,7 +186,13 @@ el('mute').onclick=()=>{
 }
 query.oninput=sort.onchange=()=>{scrollTo(0,0);render()}
 onkeydown=e=>{
- if(dlg.open)return
+ if(dlg.open){
+  if(e.key==='Escape'&&document.documentElement.classList.contains('prompt')){
+   e.preventDefault()
+   if(!el('cancel').disabled)dlg.close()
+  }
+  return
+ }
  if(e.key==='Escape'){
   if(!preferences.hidden){showSettings(false);el('settings').focus()}
   else stop()
@@ -203,7 +215,13 @@ document.onclick=async e=>{
  }else return
  scrollTo(0,0);render()
 }
+function desktopPrompt(open){
+ document.documentElement.classList.toggle('prompt',open)
+ for(const item of document.querySelectorAll('main,.libraries,#settings'))item.inert=open
+}
+dlg.addEventListener('close',()=>{if(!dlg.open)desktopPrompt(false)})
 function modal(name,html,label,fn,extra=''){
+ showSettings(false)
  el('body').onclick=null
  $('#form h2').textContent=name;el('body').innerHTML=html+'<div id=error style="color:#ffa4ab"></div>'
  el('actions').innerHTML=extra+'<button type=button id=cancel>Close</button>'+(label?'<button class=primary id=submit>'+label+'</button>':'')
@@ -214,7 +232,12 @@ function modal(name,html,label,fn,extra=''){
  btn.disabled=true
  try{await fn();if(btn.isConnected)dlg.close()}finally{btn.disabled=false}
  }
- dlg.showModal()
+ if(!dlg.open){
+  if(document.documentElement.classList.contains('desktop')){
+   desktopPrompt(true)
+   dlg.show()
+  }else dlg.showModal()
+ }
 }
 el('filter').onclick=()=>{
  modal('Filter by tags',(tags.length?'<p>Match every selected tag.</p>':'<p>Add tags when uploading or editing a sound.</p>')+tags.map((t,i)=>'<button type=button class="'+(selected.includes(t)?'active':'')+'" data-index='+i+'>'+esc(title(t))+'</button>').join(''),'Apply',()=>{selected=[...document.querySelectorAll('#body .active')].map(b=>tags[b.dataset.index]);render()},'<button type=button id=clear>Clear</button>')
@@ -305,6 +328,7 @@ async function linkDiscord(){
  if(guest&&!data.auth)return toast('Discord sign-in is unavailable in this build.')
  if(window.chrome?.webview){
   const button=el('account')
+  showSettings(true)
   button.disabled=true;button.textContent='Waiting for Discord…'
   try{
    const response=await fetch('/desktop/login',{method:'POST'})
@@ -356,21 +380,40 @@ if(loginResult){
  toast(loginResult==='cancelled'?'Discord sign-in cancelled.':loginResult==='expired'?'Link expired. Click Link Discord to retry.':'Discord could not connect. Please try again.')
 }
 reload().then(()=>{restoreVoice();status();if(guild&&sessionStorage.getItem('showInvite')){sessionStorage.removeItem('showInvite');el('peers').click()}})
-let refreshTimer,idleTimer,revision
+let refreshTimer,idleTimer,revision,reconnecting=null
 function scheduleRefresh(){
  clearTimeout(refreshTimer)
  if(document.hidden||(!destination&&!data?.boards.length))return
  refreshTimer=setTimeout(async()=>{
+  const target=destination
   try{
    if(!document.hidden&&!dlg.open&&!current&&!loading){
-    const next=await (await api(destination?'changes?version='+encodeURIComponent(revision):'changes')).text()
+    const res=await api(target?'changes?art=1&version='+encodeURIComponent(revision):'changes')
+    if(destination!==target)return
+    let next
+    if(target&&res.headers.get('content-type')?.includes('application/json')){
+     const changes=await res.json()
+     if(destination!==target)return
+     next=changes.version
+     updateArtwork(target,changes.artwork)
+    }else next=await res.text()
+    if(destination!==target)return
+    reconnecting=null
     if(next!==revision&&!document.hidden&&!dlg.open&&!current&&!loading){
      await reload()
-     revision=next
     }
    }
   }
-  catch(e){if(destination){destination=null;voiceStatus();await reload();toast(e.message);openVoice()}}
+  catch(e){
+   if(!target||target!==destination)return
+   // The Windows host briefly restarts to apply a signed update. Give it
+   // time to return, but don't retry a revoked channel or expired login.
+   if(e.unavailable&&reconnecting!==target){
+    reconnecting=target;toast('Reconnecting to the voice host…')
+   }else{
+    destination=null;voiceStatus();await reload();toast(e.message);openVoice()
+   }
+  }
   finally{scheduleRefresh()}
  },destination||guild?5000:15000)
 }

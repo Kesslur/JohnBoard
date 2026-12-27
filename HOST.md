@@ -20,6 +20,10 @@ Reopen JohnBoardHost.exe to check status, replace the bot token or remove the se
 
 The host checks verified device sessions and Discord voice membership. Version 1.3 stores shared server uploads in the service state database devices.db. Back up that database with the service stopped. Uploads pause below 5 GB of free space. Initial limits are 64 control connections and 12 active voice servers. One channel per server at a time.
 
+## Server artwork
+
+Version 1.5.0 sends the server’s icon and banner hashes with the library to eligible voice members. When the Discord gateway omits an image, the host checks the server through Discord’s API in the background. Clients download images directly from Discord. The bot needs no extra permissions. If an old host sends no images, use **Check for updates** here and keep the desktop library open.
+
 ## Duplicate uploads
 
 Host v1.4.1 checks audio across all channels of the same Discord server. Updated clients send the size and fingerprint of the compressed clip first. The host also checks the actual bytes before saving, including when two people upload at once or an older client skips the first check. No existing records are removed. The same clip can be added to a different server or uploaded again after its last copy is deleted.
@@ -39,7 +43,7 @@ Version 1.1 and newer also check automatically 30 seconds after service startup 
 The older **Install or update and start** button copies the files next to that launcher. It does not check GitHub. For the new manual button:
 
 1. Extract the [latest host ZIP](https://github.com/Kesslur/JohnBoard/releases/latest/download/JohnBoard-Host-Windows.zip) into a new folder on the host PC. Do not overwrite the private backup.
-2. Run the new JohnBoardHost.exe. If the window asks you to install this version, wait for an idle channel, leave the token blank and click **Install v1.4.0 and start**. This restarts the service and reuses the existing key, token and database.
+2. Run the new JohnBoardHost.exe. If the window asks you to install this version, wait for an idle channel, leave the token blank and click **Install v1.5.0 and start**. This restarts the service and reuses the existing key, token and database.
 3. When the status shows **Online**, use **Check for updates** for future releases. Keep this setup window's launcher folder. If the host already updated in the background, restarting its service once can load the new wrapper.
 
 Use **Allow LAN** only on a trusted network if the worker runtime path changed and local connections are blocked.

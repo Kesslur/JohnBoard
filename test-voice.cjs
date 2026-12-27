@@ -38,7 +38,10 @@ async function test(){
  const impostor=client(keys.publicKey.toString('hex'),DHT.keyPair(),node())
  assert((await impostor.request({uid,op:'connect',proof})).relink)
  assert((await send('connect',{proof,uid:'123456789012345679'})).relink)
- const room=(await send('connect',{proof})).channels[0]
+ const greeting=await send('connect',{proof})
+ const hostVersion=require('./package.json').version
+ assert.equal(greeting.hostVersion,hostVersion)
+ const room=greeting.channels[0]
  assert.deepEqual(room,{id:'88',deafened:false,guild:'55',server:'Board',channel:'Lobby',name:'Board / Lobby'})
  g.icon='1234567890abcdef'.repeat(2)
  g.banner='a_'+'fedcba0987654321'.repeat(2)
@@ -49,6 +52,37 @@ async function test(){
  assert.deepEqual((await handle(uid,{op:'connect'},{})).channels,[{...room,icon:undefined,banner:undefined}])
  g.icon=null;g.banner='fedcba0987654321'.repeat(2)
  assert.deepEqual((await handle(uid,{op:'connect'},{})).channels,[{...room,icon:undefined,banner:g.banner}])
+ // A partial guild must not block voice, request another server's metadata,
+ // or make a new Discord REST call for every open desktop.
+ const pending=[]
+ bot.rest={get:(url,{signal})=>new Promise(resolve=>pending.push({url,signal,resolve}))}
+ const artworkQuery={channel:'88',artwork:true}
+ assert.equal((await send('catalog',{...artworkQuery,channel:'77'})).error,'channel')
+ assert.equal(pending.length,0)
+ const early=await send('catalog',artworkQuery)
+ assert.deepEqual(early.artwork,{guild:g.id,banner:g.banner,hostVersion})
+ const unchanged={...artworkQuery,version:early.version}
+ assert.equal((await send('catalog',unchanged)).items,undefined)
+ assert.equal(pending.length,1)
+ assert.equal(pending[0].url,'/guilds/55')
+ assert(pending[0].signal instanceof AbortSignal)
+ const missingIcon='a_'+'c'.repeat(32)
+ pending[0].resolve({id:g.id,icon:missingIcon,banner:'d'.repeat(32)})
+ const recovered=await send('catalog',unchanged)
+ assert.deepEqual(recovered.artwork,{guild:g.id,banner:g.banner,icon:missingIcon,hostVersion})
+ assert.equal(recovered.version,early.version)
+ assert.equal(recovered.items,undefined)
+ assert.equal((await send('connect')).channels[0].icon,missingIcon)
+ assert.equal(pending.length,1)
+ bot.emit('guildUpdate',g,g)
+ assert.equal((await send('catalog',unchanged)).artwork.icon,undefined)
+ assert.equal(pending.length,2)
+ g.icon='e'.repeat(32)
+ bot.emit('guildUpdate',g,g)
+ pending[1].resolve({id:g.id,icon:missingIcon})
+ assert.equal((await send('catalog',unchanged)).artwork.icon,g.icon)
+ assert.equal((await send('catalog',{channel:'88'})).artwork,undefined)
+ assert.equal(joins,0)
  assert((await send('connect',{uid:'123456789012345679'})).relink)
  assert.equal((await send('play',{channel:'77'})).error,'channel')
  const {encode,hash}=require('./storage')
