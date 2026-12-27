@@ -2,8 +2,15 @@ const $=s=>document.querySelector(s),el=id=>$('#'+id),icon=n=>'<i data-lucide="'
 const discord='<svg viewBox="0 0 24 20" fill="currentColor"><path fill-rule="evenodd" d="M4 2L9 0l1 2h4l1-2 5 2q4 6 4 14l-6 3-1.5-2.5 2.5-1.4Q12 18 5 15l2.5 1.5L6 19l-6-3Q0 8 4 2M6 10a2 2.4 0 1 0 4 0 2 2.4 0 1 0-4 0M14 10a2 2.4 0 1 0 4 0 2 2.4 0 1 0-4 0"/></svg>'
 let data,guest,view=0,selected=[],tags=[],current,ctx,source,previewing=false,timer,serial=0,notice,shown=[],limit=48,loading=false
 const dlg=$('dialog'),query=el('query'),volume=el('volume'),sort=el('sort'),grid=el('grid')
-el('logo').textContent=''
-el('logo').style.background='center / cover url(/JohnBoard.ico)'
+const preferences=el('preferences')
+function showSettings(open){
+ preferences.hidden=!open
+ el('settings').setAttribute('aria-expanded',String(open))
+ if(open)el('done').focus()
+}
+el('settings').onclick=()=>showSettings(preferences.hidden)
+el('done').onclick=()=>{showSettings(false);el('settings').focus()}
+el('personalLibrary').onclick=personalLibrary
 function toast(msg){el('toast').textContent=msg;clearTimeout(notice);notice=setTimeout(()=>el('toast').textContent='',4500)}
 window.onunhandledrejection=e=>{if(dlg.open)el('error').textContent=e.reason.message;else toast(e.reason.message)}
 let guild=sessionStorage.getItem('serverBoard')||''
@@ -40,13 +47,21 @@ async function reload(){
  picker.hidden=!d.boards.length
  const room=d.boards.find(b=>b.id===guild)
  el('peers').hidden=!!destination
+ el('personalLibrary').hidden=!destination
  el('peers').innerHTML=icon('users')+'<b>'+(room?(room.pending?'Syncing '+room.pending:room.online?room.online+' connected':room.issue?'Offline':'Waiting for peers'):'Boards')+'</b>'
  picker.innerHTML='<option value="">Personal library</option>'+d.boards.map(g=>'<option value="'+esc(g.id)+'">'+esc(g.name)+'</option>').join('')
  picker.value=guild
- $('#hero small').textContent=destination?destination.server:(guild?picker.selectedOptions[0]?.textContent:'MY LIBRARY')+(d.offline?' · OFFLINE':'')
+ const name=destination?.server||room?.name||'Personal library'
+ el('libraryKind').textContent=(destination?'Discord server':guild?'Shared board':'On this PC')+(d.offline?' · Offline':'')
+ $('h1').textContent=name
+ $('h1').title=name
+ const initials=Array.from(name).length<=3?name:name.trim().split(/\s+/u).slice(0,2).map(word=>Array.from(word)[0]).join('')
+ el('initials').textContent=destination?initials.toUpperCase():''
+ if(!destination)el('initials').innerHTML=icon(guild?'users':'library')
  el('add').disabled=!!d.offline
- el('add').innerHTML=icon('plus')+(destination?'Upload sounds':'Add sounds')
+ el('add').innerHTML=icon('file-up')+(destination?'Upload sounds':'Add sounds')
 
+ el('account').title=guest?'Link Discord':d.name
  el('account').innerHTML=discord+'<b>'+esc(guest?(d.auth?'Link Discord':'Local guest'):d.name)+'</b>'
  render()
  }finally{loading=false}
@@ -56,15 +71,20 @@ function render(){
  items.forEach(a=>split(a.tags).forEach(t=>counts.set(t,(counts.get(t)||0)+1)))
  tags=[...counts.keys()].sort()
  selected=selected.filter(t=>counts.has(t))
- el('nav').innerHTML='<small>LIBRARY</small>'+views.map((v,i)=>'<button data-view="'+i+'" class="'+(i===view&&!selected.length?'active':'')+'">'+icon(['layout-grid','star','history'][i])+v+'<em>'+[items.length,items.filter(a=>a.fav).length,items.filter(a=>a.recent).length][i]+'</em></button>').join('')+'<small>TAGS</small>'+tags.map((t,i)=>'<button data-tag="'+i+'" class="'+(selected.includes(t)?'active':'')+'"><u style="background:'+colors[i%6]+'"></u><b>'+esc(title(t))+'</b><em>'+counts.get(t)+'</em></button>').join('')
- el('usage').innerHTML='<span style="float:right">'+items.length+' / 1,000</span>Sound slots<progress max=1000 value='+items.length+'></progress>'
+ const totals=[items.length,items.filter(a=>a.fav).length,items.filter(a=>a.recent).length]
+ el('nav').innerHTML=views.map((v,i)=>'<button data-view="'+i+'" aria-pressed="'+(i===view)+'">'+
+  icon(['layout-grid','star','history'][i])+'<b>'+v+'</b><em>'+totals[i]+'</em></button>').join('')
+ el('usage').innerHTML='<span>'+items.length+' / 1,000</span>Sound slots<progress aria-label="Sound slots" max=1000 value='+items.length+'></progress>'
+ el('serverStats').textContent=items.length+' sound'+(items.length===1?'':'s')+'  ·  '+tags.length+' tag'+(tags.length===1?'':'s')
  el('filter').innerHTML=icon('list-filter')+'Tags'+(selected.length?' ('+selected.length+')':'')
- $('h1').textContent=selected.length?selected.map(title).join(' + '):views[view]
+ el('filter').classList.toggle('active',!!selected.length)
+ el('tagList').innerHTML=tags.map((t,i)=>'<button data-tag="'+i+'" aria-pressed="'+selected.includes(t)+'" title="'+esc(title(t))+'"><i style="--tag:'+colors[i%6]+'"></i><b>'+esc(title(t))+'</b></button>').join('')||'<span>No tags yet</span>'
+ el('listTitle').textContent=view?views[view]:'Sounds'
  const words=query.value.toLowerCase().trim().split(/\s+/)
  shown=items.filter(a=>(!view||(view===1?a.fav:a.recent))&&selected.every(t=>split(a.tags).includes(t))&&words.every(w=>(a.name+' '+a.tags).toLowerCase().includes(w)))
  const order=sort.selectedIndex|| (view===2?3:0)
  if(order)shown.sort((a,b)=>order===1?a.name.localeCompare(b.name):order===2?a.duration-b.duration:b.recent-a.recent)
- el('count').textContent=shown.length+' sound'+(shown.length===1?'':'s')+'  •  '+(selected.length||tags.length)+((selected.length||tags.length)===1?' tag':' tags')
+ el('count').textContent=shown.length
  limit=0;grid.innerHTML=shown.length?'':'<section id=empty><h2>No sounds here yet</h2>'+(destination&&!items.length?'Add the first sound for everyone on '+esc(destination.server)+'.':'Try another search or add a sound.')+'</section>'
  more();status()
 }
@@ -72,7 +92,16 @@ function more(){
  const part=shown.slice(limit,limit+48);limit+=part.length
  grid.insertAdjacentHTML('beforeend',part.map(a=>{
  const wave=JSON.parse(a.wave).map((v,i)=>{const h=3+Math.sqrt(v)*2.8;return 'M'+(i*4+2)+' '+(18-h/2)+'v'+h}).join('')
- return '<article id="a'+a.id+'" style="--c:'+colors[a.color]+'"><div><span>'+icon(a.icon)+'</span><b title="'+esc(a.name)+'">'+esc(a.name)+'</b><button class=preview title="Preview only on this PC" aria-label="Preview '+esc(a.name)+' privately">'+icon('headphones')+'</button><button data-fav title="Toggle favorite" class="'+(a.fav?'fav':'')+'">'+icon('star')+'</button></div><div class=track><button class=play title="Play in Discord" aria-label="Play in Discord '+esc(a.name)+'">'+icon(current===a.id?'square':'play')+'</button><svg viewBox="0 0 192 36" preserveAspectRatio="none"><path d="'+wave+'" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg><time>'+a.duration.toFixed(1)+'s</time></div><div>'+split(a.tags).slice(0,2).map(t=>'<button class=tag data-tag="'+tags.indexOf(t)+'">'+esc(title(t))+'</button>').join('')+'<button class=more title="Edit or delete">'+icon('ellipsis')+'</button></div></article>'
+ const labels=split(a.tags).map(title).join('  ·  ')
+ const active=current===a.id
+ return '<article id="a'+a.id+'" class="'+(active?'playing':'')+'">'+
+  '<button class=play title="Play in Discord" aria-label="Play in Discord '+esc(a.name)+'">'+icon(active&&!previewing?'square':'play')+'</button>'+
+  '<div class=clip><b title="'+esc(a.name)+'">'+esc(a.name)+'</b><small title="'+esc(labels)+'">'+
+  '<time>'+a.duration.toFixed(1)+'s</time>'+(labels?'  ·  '+esc(labels):'')+'</small></div>'+
+  '<svg class=wave aria-hidden=true viewBox="0 0 192 36" preserveAspectRatio="none"><path d="'+wave+'" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg>'+
+  '<button class=preview title="Preview only on this PC" aria-label="Preview '+esc(a.name)+' privately">'+icon(active&&previewing?'square':'headphones')+'</button>'+
+  '<button data-fav aria-label="Favorite '+esc(a.name)+'" aria-pressed="'+!!a.fav+'" title="'+(a.fav?'Remove from favorites':'Add to favorites')+'">'+icon('star')+'</button>'+
+  '<button class=more '+(a.editable?'':'disabled ')+'title="'+(a.editable?'Edit or delete':'Only the uploader can edit this sound')+'" aria-label="Edit '+esc(a.name)+'">'+icon('pencil')+'<b>Edit</b></button></article>'
  }).join(''))
  draw()
  if(limit<shown.length&&grid.getBoundingClientRect().bottom<innerHeight+200)requestAnimationFrame(more)
@@ -83,7 +112,9 @@ function status(){
  const label=a?(previewing?'Preview · ':'Discord · ')+a.name:destination?'Ready for Discord':'No channel'
  const indicator=el('status')
  indicator.title=a||destination?label:'Choose a Discord channel'
- indicator.innerHTML='<span>'+icon(a?.icon||'audio-lines')+'</span><b>'+esc(label)+'</b>'
+ indicator.classList.toggle('ready',!!destination||!!a)
+ indicator.innerHTML='<i></i><b>'+esc(label)+'</b>'
+ el('player').classList.toggle('playing',!!a)
  document.querySelectorAll('article.playing,#a'+(current||'none')).forEach(node=>{
  const on=node.id==='a'+current;node.classList.toggle('playing',on);node.querySelector('.play').innerHTML=icon(on&&!previewing?'square':'play');node.querySelector('.preview').innerHTML=icon(on&&previewing?'square':'headphones')
  })
@@ -117,28 +148,53 @@ async function play(a,preview=false){
  }catch(e){if(n===serial){stop(false);throw e}}
 }
 el('stop').onclick=()=>stop()
-volume.oninput=()=>{
- if(destination){clearTimeout(volumeDelay);volumeDelay=setTimeout(()=>api('voice/volume',{volume:volume.value/100}),80)}
+function volumeDisplay(){
  const mute=el('mute')
  mute.innerHTML=icon(+volume.value?'volume-2':'volume-x')
  mute.title=+volume.value?'Mute Discord clips':'Unmute Discord clips'
- mute.setAttribute('aria-label',mute.title);draw()}
-el('mute').onclick=()=>{volume.value=+volume.value?0:70;volume.oninput()}
+ mute.setAttribute('aria-label',mute.title)
+ el('volumeValue').textContent=volume.value+'%'
+ volume.style.setProperty('--level',volume.value+'%')
+}
+let previousVolume=70
+let savedVolume
+try{savedVolume=localStorage.getItem('johnboard-volume')}catch{}
+if(savedVolume!==null&&/^([0-9]{1,2}|100)$/.test(savedVolume))volume.value=savedVolume
+volumeDisplay()
+volume.oninput=()=>{
+ if(destination){clearTimeout(volumeDelay);volumeDelay=setTimeout(()=>api('voice/volume',{volume:volume.value/100}),80)}
+ volumeDisplay();draw()
+ try{localStorage.setItem('johnboard-volume',volume.value)}catch{}
+}
+el('mute').onclick=()=>{
+ if(+volume.value){previousVolume=volume.value;volume.value=0}
+ else volume.value=previousVolume
+ volume.oninput()
+}
 query.oninput=sort.onchange=()=>{scrollTo(0,0);render()}
-onkeydown=e=>{if(dlg.open)return;if(e.key==='Escape'){stop();$('aside').classList.remove('open')}if(e.key==='/'&&document.activeElement!==query){e.preventDefault();query.focus()}}
-el('menu').onclick=()=>$('aside').classList.toggle('open')
+onkeydown=e=>{
+ if(dlg.open)return
+ if(e.key==='Escape'){
+  if(!preferences.hidden){showSettings(false);el('settings').focus()}
+  else stop()
+ }
+ if(e.key==='/'&&document.activeElement!==query){e.preventDefault();showSettings(false);query.focus()}
+}
 document.onclick=async e=>{
  const b=e.target.closest('button'),a=e.target.closest('article')
- if(!e.target.closest('aside,#menu'))$('aside').classList.remove('open')
+ if(!e.target.closest('#preferences,#settings'))showSettings(false)
  if(b?.hasAttribute('data-view')){view=+b.dataset.view;selected=[];query.value='';sort.selectedIndex=0}
- else if(b?.hasAttribute('data-tag')){selected=[tags[b.dataset.tag]];view=0;query.value=''}
+ else if(b?.hasAttribute('data-tag')){
+  const tag=tags[b.dataset.tag]
+  selected=selected.includes(tag)?selected.filter(t=>t!==tag):[...selected,tag]
+ }
  else if(a){
  const clip=data.items.find(x=>x.id===a.id.slice(1))
  if(b?.hasAttribute('data-fav')){await api('update/'+clip.id,{fav:!clip.fav});clip.fav=+!clip.fav;return render()}
  if(b?.classList.contains('more'))return edit(clip)
  return play(clip,!!b?.classList.contains('preview'))
  }else return
- $('aside').classList.remove('open');scrollTo(0,0);render()
+ scrollTo(0,0);render()
 }
 function modal(name,html,label,fn,extra=''){
  el('body').onclick=null
@@ -153,8 +209,8 @@ function modal(name,html,label,fn,extra=''){
  dlg.showModal()
 }
 el('filter').onclick=()=>{
- modal('Filter by tags','<p>Match every selected tag.</p>'+tags.map((t,i)=>'<button type=button class="'+(selected.includes(t)?'active':'')+'" data-index='+i+'>'+esc(title(t))+'</button>').join(''),'Apply',()=>{selected=[...document.querySelectorAll('#body .active')].map(b=>tags[b.dataset.index]);render()},'<button type=button id=clear>Clear</button>')
- el('body').onclick=e=>{if(e.target.dataset.index)e.target.classList.toggle('active')}
+ modal('Filter by tags',(tags.length?'<p>Match every selected tag.</p>':'<p>Add tags when uploading or editing a sound.</p>')+tags.map((t,i)=>'<button type=button class="'+(selected.includes(t)?'active':'')+'" data-index='+i+'>'+esc(title(t))+'</button>').join(''),'Apply',()=>{selected=[...document.querySelectorAll('#body .active')].map(b=>tags[b.dataset.index]);render()},'<button type=button id=clear>Clear</button>')
+ el('body').onclick=e=>{if(e.target.hasAttribute('data-index'))e.target.classList.toggle('active')}
  el('clear').onclick=()=>document.querySelectorAll('#body .active').forEach(b=>b.classList.remove('active'))
 }
 const fields=(name,tags)=>'<label>Sound name<input id=name maxlength=60 value="'+esc(name)+'" placeholder="Use filename"></label><label>Tags, separated by commas<input maxlength=200 id=tags value="'+esc(tags)+'" placeholder="Gaming, Reactions"></label>'

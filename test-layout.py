@@ -12,7 +12,8 @@ room = dict(id='88', guild='55', server='Afterglow', channel='Lounge', name='Aft
             icon='a' * 32, banner='b' * 32)
 names = ['Sparkle', 'Take two', 'Night drive', 'Applause', 'Rewind', 'High five', 'Drum roll', 'Encore']
 items = [dict(id=str(i), name=names[i % 8] + (f' {i//8+1}' if i >= 8 else ''), icon='music',
-              duration=4.9, color=i % 6, tags=['intro', 'reaction', 'effects'][i % 3],
+              duration=4.9 - i % 5 * .6, color=i % 6, fav=int(i % 7 == 1), recent=int(i < 3), editable=1,
+              tags=['intro', 'reaction', 'effects'][i % 3],
               wave=json.dumps([(j * (13+i) % 79) + 4 for j in range(48)])) for i in range(72)]
 icon = '''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
 <rect width="100" height="100" fill="#241052"/><circle cx="50" cy="48" r="27" fill="#ffa097"/>
@@ -49,15 +50,66 @@ def intercept(route):
     route.abort()
 
 
-def check_header(page):
-    assert page.evaluate('''() => {
-      const boxes = ["status","stop","mute","volume","voice","search","account"]
-        .map(id=>document.querySelector("header #"+id).getBoundingClientRect())
-      return boxes.every((r,i)=>r.width>0 && r.height>0 && r.left>=0 && r.right<=innerWidth &&
-        r.top>=0 && r.bottom<innerHeight/2 && boxes.slice(i+1).every(s=>
-          s.left>=r.right || r.left>=s.right || s.top>=r.bottom || r.top>=s.bottom)) &&
-        document.documentElement.scrollWidth<=innerWidth && !document.querySelector("footer")
-    }'''), page.viewport_size
+def check_layout(page, scrolled=False):
+    # Action buttons must remain reachable when the long list scrolls.
+    layout = page.evaluate("""scrolled => {
+      const box = selector => document.querySelector(selector).getBoundingClientRect()
+      const controls = ['#status','#stop','#mute','#volume','#voice'].map(box)
+      const problems = []
+      function separate(selectors) {
+        const rects = selectors.map(box)
+        rects.forEach((r,i) => {
+          if (!r.width || !r.height || r.left<0 || r.right>innerWidth)
+            problems.push('Offscreen '+selectors[i])
+          rects.forEach((s,j) => {
+            if (i<j && s.left<r.right && s.right>r.left && s.top<r.bottom && s.bottom>r.top)
+              problems.push('Overlap '+selectors[i]+' and '+selectors[j])
+          })
+        })
+      }
+      separate(['#status','#stop','#mute','#volume','#voice'])
+      if (controls.some(r=>r.top<0 || r.bottom>innerHeight))
+        problems.push('Player is offscreen')
+      if (!scrolled) {
+        separate(['#account','#settings'])
+        separate(['#search','#filter','#sort','#nav'])
+        separate(['article .play','article .preview','article [data-fav]','article .more'])
+        if (box('#hero').bottom>box('#filters').top || box('#filters').bottom>box('#grid').top)
+          problems.push('Library sections overlap')
+        if (box('#grid article').bottom>box('#grid article:nth-of-type(2)').top)
+          problems.push('Sounds should occupy separate rows')
+      }
+      if (document.documentElement.scrollWidth>innerWidth || document.querySelector('aside,footer'))
+        problems.push('Unexpected page width, sidebar or footer')
+      return problems
+    }""", scrolled)
+    assert not layout, (page.viewport_size, layout)
+
+
+def check_filters(page):
+    rows = page.locator('#grid article')
+    expect(page.locator('#filters #nav [data-view]')).to_have_count(3)
+    page.fill('#filters #search input','Night drive 4')
+    expect(rows).to_have_count(1)
+    expect(rows).to_contain_text('Night drive 4')
+    page.fill('#query','')
+    page.click('#filters #nav [data-view="1"]')
+    expect(rows).to_have_count(sum(it['fav'] for it in items))
+    rows.first.locator('[data-fav]').click()
+    expect(rows).to_have_count(sum(it['fav'] for it in items)-1)
+    page.click('#nav [data-view="2"]')
+    expect(rows).to_have_count(3)
+    page.click('#nav [data-view="0"]')
+    page.click('#filters #tagList [data-tag]')
+    expect(rows).to_have_count(24)
+    page.click('#filters #filter')
+    page.click('#clear')
+    page.click('#submit')
+    expect(rows.nth(24)).to_be_attached()
+    page.select_option('#sort',index=1)
+    expect(rows.first).to_contain_text('Applause')
+    page.select_option('#sort',index=0)
+    expect(page.locator('#hero h1')).to_have_text(room['server'])
 
 
 server = subprocess.Popen([str(Path('node.exe').resolve()), 'server.js'], stdout=subprocess.PIPE,
@@ -70,8 +122,16 @@ try:
         page.set_default_timeout(5000)
         page.route('**/*', intercept)
         page.on('pageerror', lambda error: errors.append(str(error)))
+        page.add_init_script('''window.chrome.webview = {
+          addEventListener(_,cb){this.receive = cb},
+          postMessage(msg){
+            if(msg==='updates:status') this.receive({data:'update|current|1.4.0|'})
+          }
+        }''')
         page.goto(url)
         page.click('[data-room]')
+        expect(page.locator('.topbar #version')).to_contain_text('1.4.0')
+        expect(page.locator('#hero h1')).to_have_text(room['server'])
         for selector in ['#serverIcon', '#serverBanner']:
             expect(page.locator('#hero ' + selector)).to_be_visible()
             page.wait_for_function('s=>document.querySelector(s).naturalWidth>0', arg=selector)
@@ -80,15 +140,22 @@ try:
         for width, height in [(1320, 830), (950, 540), (780, 540), (390, 844)]:
             page.set_viewport_size(dict(width=width, height=height))
             page.evaluate('scrollTo(0,0)')
-            check_header(page)
+            check_layout(page)
             if width in (1320, 780):
                 page.screenshot(path='layout.png' if width == 1320 else 'layout-narrow.png')
             page.evaluate('scrollTo(0,900)')
             assert page.evaluate('scrollY') > 0
-            check_header(page)
+            check_layout(page, scrolled=True)
+        page.set_viewport_size(dict(width=1100, height=720))
+        page.evaluate('scrollTo(0,0)')
+        check_filters(page)
+        page.locator('#volume').focus()
+        page.keyboard.press('ArrowLeft')
+        expect(page.locator('#volumeValue')).to_have_text('69%')
         page.click('#mute')
         expect(page.locator('#volume')).to_have_value('0')
         page.click('#mute')
+        expect(page.locator('#volume')).to_have_value('69')
         with page.expect_request('**/api/voice/play/**'):
             page.locator('.play').first.click()
         expect(page.locator('#status')).to_contain_text('Sparkle')
@@ -99,15 +166,32 @@ try:
             room.update(guild=guild, id=guild, server='Studio ' + guild, icon=image, banner=image)
             page.click('#voice')
             page.click('[data-room]')
-            expect(page.locator('#hero small')).to_have_text(room['server'])
+            expect(page.locator('#hero h1')).to_have_text(room['server'])
             page.wait_for_load_state('networkidle')
             expect(page.locator('#hero canvas')).to_be_visible()
             expect(page.locator('#hero #serverBanner, #hero #serverIcon').filter(visible=True)).to_have_count(0)
         assert any('/56/' in path for path in assets)
         assert all('/55/' in path or '/56/' in path for path in assets)
+        page.click('#voice')
+        page.click('#personal')
+        expect(page.locator('#peers')).to_be_visible()
+        expect(page.locator('#hero canvas')).to_be_visible()
+        expect(page.locator('#hero h1')).to_have_text('Personal library')
+        expect(page.locator('#grid article').first).to_be_visible()
+        expect(page.locator('#volume')).to_have_value('69')
+        check_layout(page)
+        page.evaluate("""() => {
+          data.items[0].name = 'A'.repeat(60)
+          data.items[0].tags = Array.from({length:28},(_,i)=>'tag'+i).join(', ')
+          render()
+        }""")
+        for width in [1320,780,520,390]:
+            page.set_viewport_size(dict(width=width, height=820))
+            check_layout(page)
+            assert page.locator('#tagList').bounding_box()['height'] <= 66
         assert not errors, errors
         browser.close()
-        print('Pinned playback, responsive layout, server artwork and fallback checks passed.')
+        print('Server header, filters, sound rows, playback and personal library checks passed.')
 finally:
     server.terminate()
     server.wait()

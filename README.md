@@ -2,6 +2,8 @@
 
 Extract the entire ZIP and launch JohnBoard.exe. Requires Microsoft Edge WebView2. Exit any previous JohnBoard session from the tray before starting a different build. The app uses localhost port 3847. Link Discord opens the browser for approval and returns control to the desktop app. You can also use a local guest profile.
 
+![JohnBoard with an example server and sample sounds](docs/johnboard.png)
+
 ## Bot host
 
 See [Windows host setup](HOST.md) for the separate automatic background service. [Get the Windows desktop app](https://github.com/Kesslur/JohnBoard-Desktop/releases/latest/download/JohnBoard-Windows.zip) to use an existing bot. Only the operator needs the [keyless host package](https://github.com/Kesslur/JohnBoard/releases/latest/download/JohnBoard-Host-Windows.zip).
@@ -17,7 +19,11 @@ The bot joins deafened on first play. One channel per server at a time. The priv
 
 ## Playback and server artwork
 
-The playback controls stay beside search as you scroll. Narrow windows put the player just below search. Use Stop or Esc to stop playback. The volume slider and Mute control the sound sent to Discord.
+The top card shows your current library. The player stays visible as you scroll. Select the channel button to switch servers or **Personal library** to go back to your own sounds. Use Stop or Esc to stop playback. The volume slider and Mute control the sound sent to Discord. This device remembers the volume.
+
+The middle panel groups **All sounds**, **Favorites**, **Recently played**, search, tags and sorting. Press **/** to search by name or tag. Click a tag to add or remove it from the filter. **Tags** opens the complete list. Select **All sounds** to clear filters and return to the default order.
+
+Rows show the sound name, duration, tags and waveform. Play sends the clip to the selected voice channel. Headphones let you preview it privately. Star a favorite or choose **Edit** to change your uploads. Open the gear for sound slots and updates.
 
 With desktop and host v1.3.3 or newer, opening a server shows its icon and banner in the library header. The host includes available image hashes with eligible channels. The desktop loads the selected server’s images from [Discord’s CDN](https://docs.discord.com/developers/reference#image-formatting). The waveform stays visible on personal boards and whenever a banner is unavailable. Reopen the channel to refresh its artwork after a host update.
 
@@ -25,7 +31,7 @@ With desktop and host v1.3.3 or newer, opening a server shows its icon and banne
 
 1. Open Boards and choose Create board. Send the private code only to trusted friends. Anyone with the code can join, download, redistribute and add sounds. Direct connections can reveal network addresses.
 2. Friends choose Boards and Join with code. Each new device needs the invite once, even with the same Discord account.
-3. Select the board in the sidebar and use Add sounds. To copy a personal clip, open its three-dot menu and select Share copy.
+3. Select the board at the top left and use Add sounds. To copy a personal clip, open Edit and select Share copy.
 4. Boards synchronize files only. Use Discord voice to play a clip to your call.
 
 ## How synchronization works
@@ -48,7 +54,7 @@ At sign-in, a valid profile with joined boards resumes peer sync. The desktop vi
 
 The desktop and host check GitHub 30 seconds after launch and every six hours. No GitHub login or token is needed. If GitHub is offline or the signature is invalid, the current version stays installed.
 
-* **Desktop** — Select **Check for updates** below Sound slots or in the tray menu. The desktop fetches [JohnBoard-Desktop releases](https://github.com/Kesslur/JohnBoard-Desktop/releases/latest). After verification, restart now or fully quit from the tray and reopen later. The window close button only hides the app.
+* **Desktop** — Select **Settings → Check for updates** or use the tray menu. The desktop fetches [JohnBoard-Desktop releases](https://github.com/Kesslur/JohnBoard-Desktop/releases/latest). After verification, restart now or fully quit from the tray and reopen later. The window close button only hides the app.
 * **Host** — Select **Check for updates** at the top of the host setup window. The Windows service fetches [JohnBoard releases](https://github.com/Kesslur/JohnBoard/releases/latest). The bot switches versions when voice is idle. The service wrapper picks up the verified version on the next service start.
 
 For older host installations, see the [one-time setup for manual checks](HOST.md#service-updates). Keep the launcher folder. The automatic updater stores versions separately and leaves libraries and credentials in place.

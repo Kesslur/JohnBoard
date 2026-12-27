@@ -1,25 +1,76 @@
-<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><link rel=icon href="/JohnBoard.ico"><title>JohnBoard</title>
-<link rel=stylesheet href=style.css>
-<aside><strong><span id=logo>▏</span>JohnBoard</strong><select id=board aria-label="Soundboard" hidden></select><nav id=nav></nav><section id=usage></section>
-<section id=updates hidden>
-<button type=button id=checkUpdates><i data-lucide=refresh-cw></i><span>Check for updates</span></button>
-<div id=updateStatus role=status aria-live=polite></div>
-</section></aside>
-<main><header><button id=menu aria-label="Menu"><i data-lucide=menu></i></button><label id=search><i data-lucide=search></i><input id=query placeholder="Search sounds or tags…" type=search><kbd>/</kbd></label>
-<section id=player aria-label="Playback controls">
-  <div id=status role=status aria-atomic=true></div>
-  <button id=stop aria-label="Stop playback" title="Stop playback (Esc)"><i data-lucide=square></i></button>
-  <button id=mute aria-label="Mute Discord clips" title="Mute Discord clips"><i data-lucide=volume-2></i></button>
-  <input id=volume aria-label="Discord volume" title="Discord volume" type=range value=70>
-  <button id=voice><i data-lucide=radio></i><b>Discord voice</b></button>
-</section>
-<button id=peers>Boards</button><button id=account class=discord></button></header>
-<div id=hero>
-  <canvas aria-hidden=true></canvas>
-  <img id=serverBanner alt="" referrerpolicy=no-referrer hidden>
-  <img id=serverIcon alt="" referrerpolicy=no-referrer hidden>
-  <div id=libraryTitle><small>MY LIBRARY</small><h1>All sounds</h1><span id=count></span></div></div>
-<section id=bar><button id=add class=primary><i data-lucide=plus></i>Add sounds</button><button id=filter><i data-lucide=list-filter></i>Tags</button><select id=sort aria-label="Sort sounds"><option>Newest first</option><option>Name A–Z</option><option>Shortest first</option><option>Recently played</option></select></section>
-<div id=grid></div></main>
-<dialog><form id=form><h2></h2><div id=body></div><div id=actions></div></form></dialog><div id=toast role=status></div>
-<script src=icons.js></script><script src=art.js></script><script src=voice.js></script><script src=app.js></script><script src=updates.js></script></html>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <link rel="icon" href="/JohnBoard.ico">
+  <title>JohnBoard</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="libraries">
+    <button id="personalLibrary" hidden><i data-lucide="folder"></i><b>Personal library</b></button>
+    <button id="peers" title="Manage shared boards"><i data-lucide="users"></i><b>Boards</b></button>
+    <select id="board" aria-label="Soundboard" hidden></select>
+  </div>
+  <div class="brand"><img src="/JohnBoard.ico" alt="">JohnBoard <span id="version"></span></div>
+  <div class="profile">
+    <button id="account" class="discord"></button>
+    <button id="settings" title="Settings" aria-label="Settings" aria-expanded="false" aria-controls="preferences"><i data-lucide="settings"></i></button>
+  </div>
+  <section id="preferences" hidden aria-label="Settings">
+    <div class="sectionTitle"><h2>Settings</h2><button id="done">Done</button></div>
+    <div id="usage"></div>
+    <section id="updates" hidden>
+      <button type="button" id="checkUpdates"><i data-lucide="refresh-cw"></i><span>Check for updates</span></button>
+      <div id="updateStatus" role="status" aria-live="polite"></div>
+    </section>
+  </section>
+</header>
+<main>
+  <section id="hero" aria-label="Current library">
+    <canvas aria-hidden="true"></canvas>
+    <img id="serverBanner" alt="" referrerpolicy="no-referrer" hidden>
+    <div id="avatar">
+      <span id="initials" aria-hidden="true"></span>
+      <img id="serverIcon" alt="" referrerpolicy="no-referrer" hidden>
+    </div>
+    <div id="libraryTitle">
+      <small id="libraryKind">Personal library</small>
+      <h1>My sounds</h1>
+      <div id="serverStats"></div>
+    </div>
+  </section>
+  <section id="player" aria-label="Playback controls">
+    <div id="status" role="status" aria-atomic="true"></div>
+    <button id="stop" aria-label="Stop playback" title="Stop playback (Esc)"><i data-lucide="square"></i> <b>Stop</b></button>
+    <div id="level">
+      <button id="mute" aria-label="Mute Discord clips" title="Mute Discord clips"><i data-lucide="volume-2"></i></button>
+      <input id="volume" aria-label="Discord volume" title="Discord volume" type="range" value="70">
+      <output id="volumeValue" for="volume">70%</output>
+    </div>
+    <button id="voice" class="primary"><i data-lucide="radio"></i><b>Discord voice</b><i data-lucide="chevron-down"></i></button>
+  </section>
+  <section id="filters" aria-label="Find sounds">
+    <div class="filterLine">
+      <nav id="nav" aria-label="Sound library"></nav>
+      <label id="search"><i data-lucide="search"></i><input id="query" placeholder="Search sounds or tags…" aria-label="Search sounds or tags" type="search"><kbd>/</kbd></label>
+    </div>
+    <div class="filterLine">
+      <button id="filter" title="Filter by tags"><i data-lucide="list-filter"></i>Tags</button>
+      <div id="tagList"></div>
+      <select id="sort" aria-label="Sort sounds"><option>Newest first</option><option>Name A–Z</option><option>Shortest first</option><option>Recently played</option></select>
+    </div>
+  </section>
+  <div class="sectionTitle">
+    <h2 id="listTitle">Sounds</h2><span id="count"></span>
+    <button id="add"><i data-lucide="file-up"></i>Add sounds</button>
+  </div>
+  <section id="grid" aria-labelledby="listTitle"></section>
+</main>
+<dialog><form id="form"><h2></h2><div id="body"></div><div id="actions"></div></form></dialog>
+<div id="toast" role="status"></div>
+<script src="icons.js"></script><script src="art.js"></script><script src="voice.js"></script><script src="app.js"></script><script src="updates.js"></script>
+</body>
+</html>

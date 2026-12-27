@@ -1,4 +1,4 @@
-# Exercise the sidebar bridge in an isolated WebView-like browser.
+# Exercise the settings bridge in an isolated WebView-like browser.
 import os
 import subprocess
 from pathlib import Path
@@ -16,7 +16,7 @@ try:
         page.on('pageerror', lambda error: errors.append(str(error)))
         page.add_init_script('''window.messages = []
             window.chrome.webview = {
-              addEventListener(kind, handler) { window.notify = state=>handler({data:'update|'+state+'|1.3.3|1.4.0'}) },
+              addEventListener(kind, handler) { window.notify = state=>handler({data:'update|'+state+'|1.4.0|1.4.1'}) },
               postMessage(msg) {
                 window.messages.push(msg)
                 if(msg==='updates:status')window.notify('idle')
@@ -25,14 +25,20 @@ try:
             }''')
         page.goto(url)
         page.click('#cancel')
-        assert page.locator('#status b').evaluate('el=>el.scrollWidth<=el.clientWidth')
+        page.set_default_timeout(5000)
+        expect(page.locator('#version')).to_contain_text('1.4.0')
+        expect(page.locator('#hero canvas')).to_be_visible()
+        expect(page.locator('#peers')).to_be_visible()
         button = page.locator('#checkUpdates')
         status = page.locator('#updateStatus')
+        expect(button).to_be_hidden()
+        page.click('#settings')
+        expect(button).to_be_visible()
         expect(button).to_have_text('Check for updates')
-        expect(status).to_have_text('v1.3.3')
+        expect(page.locator('#usage')).to_contain_text('1,000')
         button.click()
         expect(button).to_be_disabled()
-        assert page.evaluate('window.messages') == ['updates:status', 'updates:check']
+        assert page.evaluate("messages.filter(m=>m.startsWith('updates:'))") == ['updates:status', 'updates:check']
         for state in ['downloading', 'verifying']:
             page.evaluate('s=>notify(s)', state)
             expect(button).to_be_disabled()
@@ -43,18 +49,21 @@ try:
             expect(button).to_have_text('Check for updates')
         expect(status).to_contain_text('Up to date')
         page.screenshot(path='update-check.png')
+        page.keyboard.press('Escape')
+        expect(button).to_be_hidden()
         page.set_viewport_size(dict(width=780, height=540))
-        page.click('#menu')
+        page.click('#settings')
         expect(button).to_be_visible()
         page.evaluate("notify('ready')")
         expect(button).to_have_text('Restart to update')
-        expect(status).to_contain_text('1.4.0')
-        assert page.evaluate("!document.querySelector('footer') && document.querySelector('#updates').getBoundingClientRect().bottom<=innerHeight")
+        expect(status).to_contain_text('1.4.1')
+        expect(button).to_be_in_viewport(ratio=1)
+        expect(status).to_be_in_viewport(ratio=1)
         button.click()
         assert page.evaluate("messages.filter(m=>m==='updates:check').length") == 2
         assert not errors, errors
         browser.close()
-        print('Desktop check, progress, retry, ready state and narrow sidebar passed')
+        print('Desktop check, progress, retry, ready state and narrow settings menu passed')
 finally:
     server.terminate()
     server.wait()

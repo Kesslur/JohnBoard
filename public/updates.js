@@ -14,6 +14,8 @@
  function render(state,installed,ready){
   const busy=!!phases[state]
   const version='v'+installed
+  document.getElementById('version').textContent=version
+  document.getElementById('settings').classList.toggle('available',state==='ready')
   panel.hidden=false
   panel.dataset.state=state
   button.disabled=busy

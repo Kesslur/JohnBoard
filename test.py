@@ -87,7 +87,7 @@ with sync_playwright() as pw:
   page.evaluate("async()=>{await api('add?name=Shared',new Int16Array(48000));await reload()}")
   page.wait_for_selector('article:has-text("Shared")')
   page.click('[data-fav]')
-  page.wait_for_selector('[data-fav].fav')
+  page.wait_for_selector('[data-fav][aria-pressed="true"]')
   page.evaluate('reload()')
   assert page.evaluate('data.items[0].fav')==1
   assert not joins

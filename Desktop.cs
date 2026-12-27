@@ -98,10 +98,22 @@ class JohnBoard:Form {
    }
   }
  }
+ [System.Runtime.InteropServices.DllImport("dwmapi.dll")]
+ static extern int DwmSetWindowAttribute(IntPtr window,int attribute,ref int value,int size);
+ protected override void OnHandleCreated(EventArgs e){
+  base.OnHandleCreated(e);
+  if(SystemInformation.HighContrast)return;
+  // Unsupported DWM attributes leave the native Windows theme in place.
+  const int DarkMode=20,CaptionColor=35,TextColor=36;
+  int dark=1,caption=System.Drawing.ColorTranslator.ToWin32(BackColor),text=0x00FEF6F5;
+  DwmSetWindowAttribute(Handle,DarkMode,ref dark,sizeof(int));
+  if(DwmSetWindowAttribute(Handle,CaptionColor,ref caption,sizeof(int))==0)
+   DwmSetWindowAttribute(Handle,TextColor,ref text,sizeof(int));
+ }
  JohnBoard(){
   Icon=System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath);Text="JohnBoard";Width=1350;Height=875;MinimumSize=new System.Drawing.Size(780,540);
   StartPosition=FormStartPosition.CenterScreen;
-  BackColor=System.Drawing.Color.FromArgb(16,16,21);
+  BackColor=System.Drawing.Color.FromArgb(16,17,23);
   Directory.CreateDirectory(root);
   var menu=new ContextMenuStrip();
   menu.Items.Add("Open JohnBoard",null,delegate{RestoreWindow();});

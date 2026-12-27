@@ -35,7 +35,7 @@ Version 1.1 and newer also check automatically 30 seconds after service startup 
 The older **Install or update and start** button copies the files next to that launcher. It does not check GitHub. For the new manual button:
 
 1. Extract the [latest host ZIP](https://github.com/Kesslur/JohnBoard/releases/latest/download/JohnBoard-Host-Windows.zip) into a new folder on the host PC. Do not overwrite the private backup.
-2. Run the new JohnBoardHost.exe. If the window asks you to install this version, wait for an idle channel, leave the token blank and click **Install v1.3.3 and start**. This restarts the service and reuses the existing key, token and database.
+2. Run the new JohnBoardHost.exe. If the window asks you to install this version, wait for an idle channel, leave the token blank and click **Install v1.4.0 and start**. This restarts the service and reuses the existing key, token and database.
 3. When the status shows **Online**, use **Check for updates** for future releases. Keep this setup window's launcher folder. If the host already updated in the background, restarting its service once can load the new wrapper.
 
 Use **Allow LAN** only on a trusted network if the worker runtime path changed and local connections are blocked.

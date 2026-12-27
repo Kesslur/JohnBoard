@@ -23,14 +23,14 @@ new ResizeObserver(()=>{
  surface.width=w*2;surface.height=h*2
  const ctx=surface.getContext('2d')
  ctx.scale(2,2)
- const ink=ctx.createLinearGradient(0,14,0,h-14)
- ink.addColorStop(0,'#66ffda');ink.addColorStop(.43,'#9994ff');ink.addColorStop(.76,'#db43ff');ink.addColorStop(1,'#8325ff')
- ctx.strokeStyle=ink;ctx.lineCap='round';ctx.lineWidth=5
- ctx.shadowColor='#b247ff';ctx.shadowBlur=15
- for(let x=w-22;x>w*.38;x-=10){
-  const t=(x/w-.75)*8
-  const size=h*(.021+.39*Math.exp(-t*t*.65)*(.37+.63*Math.pow(Math.cos(5*t),4)))
-  ctx.globalAlpha=Math.min(1,(x/w-.38)*4)
+ const ink=ctx.createLinearGradient(0,0,w,0)
+ ink.addColorStop(0,'#bc93ff');ink.addColorStop(.46,'#a29aff');ink.addColorStop(1,'#6bd9ff')
+ ctx.strokeStyle=ink;ctx.lineCap='round';ctx.lineWidth=3
+ for(let x=w-22;x>w*.30;x-=7){
+  const t=x/w
+  const envelope=Math.exp(-Math.pow((t-.53)*12,2))+.83*Math.exp(-Math.pow((t-.79)*13,2))+.55*Math.exp(-Math.pow((t-.95)*24,2))
+  const size=.15+h*.32*envelope*(.22+.78*Math.pow(Math.cos(t*97)*Math.cos(t*20),2))
+  ctx.globalAlpha=Math.min(1,(t-.30)*6)
   ctx.beginPath();ctx.moveTo(x,h/2-size);ctx.lineTo(x,h/2+size);ctx.stroke()
  }
 }).observe(surface)

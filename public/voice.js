@@ -1,9 +1,14 @@
 let destination=null,volumeDelay
+function personalLibrary(){
+ sessionStorage.setItem('personalOnce','1')
+ sessionStorage.removeItem('serverBoard')
+ location.reload()
+}
 function voiceStatus(){
  serverArt(destination)
  el('voice').classList.toggle('live',!!destination)
  el('voice').title=destination?'Playing to '+destination.name:'Play into your Discord voice channel'
- el('voice').querySelector('b').textContent=destination?destination.name:'Discord voice'
+ el('voice').querySelector('b').textContent=destination?(destination.channel||destination.name):'Discord voice'
 }
 function chooseVoice(info){
  const url='https://discord.com/oauth2/authorize?client_id='+encodeURIComponent(info.id)+'&scope=bot&permissions=3146752'
@@ -21,7 +26,7 @@ function chooseVoice(info){
  if(info.relink){el('refreshVoice').classList.add('primary');el('cancel').title='Personal library'}
  if(destination){
   el('actions').insertAdjacentHTML('afterbegin','<button type=button id=personal>Personal library</button>')
-  el('personal').onclick=()=>{sessionStorage.setItem('personalOnce','1');location.reload()}
+  el('personal').onclick=personalLibrary
  }
  el('refreshVoice').onclick=info.relink?()=>{dlg.close();sessionStorage.setItem('resumeVoice','1');return linkDiscord()}:openVoice
  el('rooms').onclick=async e=>{
