@@ -44,7 +44,10 @@ def intercept(route):
             return route.fulfill(json=dict(owner='1', board=room['id'] if uri.query else '1', boards=[],
                                            name='Avery', items=items, version='1', call=call if uri.query else None))
         if path == '/api/voice/connect':
-            return route.fulfill(json=dict(id='1', channels=[room]))
+            info=dict(id='1', channels=[room])
+            if room['guild']=='55':
+                info['hostVersion']='1.6.0'
+            return route.fulfill(json=info)
         if path == '/api/changes':
             changes.append(uri.query)
             if restart:
@@ -166,6 +169,7 @@ try:
           addEventListener(_,cb){this.receive = cb},
           postMessage(msg){
             if(msg==='updates:status') this.receive({data:'update|current|VERSION|'})
+            if(msg==='preferences:status') this.receive({data:'preferences|on|on|'})
             if(msg==='window:status') this.receive({data:'window|normal'})
           }
         }'''.replace('VERSION',desktop_version))
@@ -184,8 +188,37 @@ try:
             check_layout(page)
             if width in (1320, 780):
                 page.screenshot(path='layout.png' if width == 1320 else 'layout-narrow.png')
+            page.click('#settings')
+            expect(page.locator('#settingsBackdrop')).to_be_visible()
+            expect(page.locator('#preferences [role=switch]')).to_have_count(2)
+            assert page.evaluate("""() => {
+              const box=s=>document.querySelector(s).getBoundingClientRect()
+              const panel=box('#preferences'), backdrop=box('#settingsBackdrop')
+              return panel.top===box('.topbar').bottom && panel.bottom<=innerHeight &&
+                panel.left>=0 && panel.right<=innerWidth && panel.width<=480 &&
+                backdrop.top===panel.top && backdrop.bottom===innerHeight &&
+                document.querySelector('.settingsBody').scrollWidth<=document.querySelector('.settingsBody').clientWidth
+            }"""), (width, height)
+            if width in (1320, 666, 390):
+                page.screenshot(path=f'layout-settings-{width}.png')
+            page.locator('#checkAtStartup').scroll_into_view_if_needed()
+            expect(page.locator('#checkAtStartup')).to_be_in_viewport(ratio=1)
+            expect(page.locator('#done')).to_be_in_viewport(ratio=1)
+            if width==1320:
+                # Clicking where Play normally lives dismisses the panel without playing.
+                rect=page.locator('.play').first.bounding_box()
+                page.mouse.click(rect['x']+10,rect['y']+10)
+                assert not plays
+            else:
+                page.click('#done')
+            expect(page.locator('#preferences')).to_be_hidden()
+            expect(page.locator('#settings')).to_be_focused()
             page.evaluate('scrollTo(0,900)')
             assert page.evaluate('scrollY') > 0
+            before=page.evaluate('scrollY')
+            page.click('#settings')
+            page.keyboard.press('Escape')
+            assert page.evaluate('scrollY')==before
             check_layout(page, scrolled=True)
             if width == 780:
                 page.screenshot(path='layout-scroll.png')

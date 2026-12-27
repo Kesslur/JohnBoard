@@ -9,20 +9,26 @@ using Microsoft.Web.WebView2.WinForms;
 
 partial class JohnBoard:Form {
  const string RunKey=@"Software\Microsoft\Windows\CurrentVersion\Run";
+ const int StartupDelay=30000,UpdateInterval=6*60*60*1000;
  readonly string root;
  readonly NotifyIcon tray=new NotifyIcon();
  readonly ToolStripMenuItem startup=new ToolStripMenuItem("Start with Windows");
+ readonly StartupEntry startupEntry;
+ readonly string startupFile,updateCheckFile;
+ bool checkAtStartup=true;
  static readonly string Store=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"JohnBoard","updates");
  readonly ToolStripMenuItem check=new ToolStripMenuItem("Check for updates");
  readonly System.Windows.Forms.Timer schedule=new System.Windows.Forms.Timer();
  bool checking;
  string updateState="idle",readyVersion="";
- void SendUpdateState(){
+ void SendDesktopMessage(string message){
   if(quitting||web==null||web.IsDisposed||background)return;
   try{
-   if(web.CoreWebView2!=null)web.CoreWebView2.PostWebMessageAsString(
-    "update|"+updateState+"|"+Updates.VersionText+"|"+readyVersion);
+   if(web.CoreWebView2!=null)web.CoreWebView2.PostWebMessageAsString(message);
   }catch(InvalidOperationException){}
+ }
+ void SendUpdateState(){
+  SendDesktopMessage("update|"+updateState+"|"+Updates.VersionText+"|"+readyVersion);
  }
  void SetUpdateState(string state){
   updateState=state;
@@ -112,22 +118,25 @@ partial class JohnBoard:Form {
   if(DwmSetWindowAttribute(Handle,CaptionColor,ref caption,sizeof(int))==0)
    DwmSetWindowAttribute(Handle,TextColor,ref text,sizeof(int));
  }
- JohnBoard(string dataDirectory=null){
+ JohnBoard(string dataDirectory=null,StartupEntry entry=null){
   root=dataDirectory??Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"JohnBoard");
+  startupFile=Path.Combine(root,"startup.pref");
+  updateCheckFile=Path.Combine(root,"check-at-startup.pref");
+  startupEntry=entry??new StartupEntry();
   Icon=System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath);Text="JohnBoard";
   BackColor=System.Drawing.Color.FromArgb(16,17,23);
   Directory.CreateDirectory(root);
   ConfigureFrame();
   var menu=new ContextMenuStrip();
+  menu.Opening+=delegate{RefreshStartup();};
   menu.Items.Add("Open JohnBoard",null,delegate{RestoreWindow();});
   startup.Click+=delegate{SetStartup(!startup.Checked);};
   menu.Items.Add(startup);
   menu.Items.Add("JohnBoard "+Updates.VersionText).Enabled=false;
   check.Click+=delegate{CheckUpdates(true);};
   menu.Items.Add(check);
-  schedule.Interval=30000;
-  schedule.Tick+=delegate{schedule.Interval=21600000;CheckUpdates(false);};
-  schedule.Start();
+  schedule.Interval=StartupDelay;
+  schedule.Tick+=delegate{if(UpdateCheckDue())CheckUpdates(false);};
   menu.Items.Add("Quit JohnBoard",null,delegate{Quit();});
   tray.Text="JohnBoard";tray.Icon=Icon;
   tray.ContextMenuStrip=menu;
@@ -143,26 +152,98 @@ partial class JohnBoard:Form {
    else Quit();
   };
  }
+ // The tray and Settings use the same per-user Windows startup entry.
+ class StartupEntry {
+  public virtual bool Enabled {
+   get{
+    using(var key=Registry.CurrentUser.OpenSubKey(RunKey))
+     return key!=null&&key.GetValue("JohnBoard")!=null;
+   }
+   set{
+    using(var key=Registry.CurrentUser.CreateSubKey(RunKey)){
+     if(key==null)throw new IOException();
+     if(!value){key.DeleteValue("JohnBoard",false);return;}
+     string command="\""+Application.ExecutablePath+"\" --background";
+     if(!String.Equals(key.GetValue("JohnBoard") as string,command,StringComparison.OrdinalIgnoreCase))
+      key.SetValue("JohnBoard",command,RegistryValueKind.String);
+    }
+   }
+  }
+ }
+ void RefreshStartup(){
+  try{startup.Checked=startupEntry.Enabled;startup.Enabled=true;}
+  catch(Exception){startup.Enabled=false;}
+ }
+ static string OnOff(bool on){return on?"on":"off";}
+ // Don't truncate an existing choice when a write fails.
+ static void SaveChoice(string file,bool enabled){
+  string temp=file+".tmp";
+  try{
+   File.WriteAllText(temp,OnOff(enabled));
+   if(File.Exists(file))File.Replace(temp,file,null);
+   else File.Move(temp,file);
+  }finally{if(File.Exists(temp))File.Delete(temp);}
+ }
+ void SendPreferences(string error=""){
+  RefreshStartup();
+  string start=startup.Enabled?OnOff(startup.Checked):"unknown";
+  SendDesktopMessage("preferences|"+start+"|"+OnOff(checkAtStartup)+"|"+error);
+ }
  void SetStartup(bool enabled){
   try{
-   using(var key=Registry.CurrentUser.CreateSubKey(RunKey)){
-    if(enabled)key.SetValue("JohnBoard","\""+Application.ExecutablePath+"\" --background");
-    else key.DeleteValue("JohnBoard",false);
+   bool previous=startupEntry.Enabled;
+   startupEntry.Enabled=enabled;
+   try{SaveChoice(startupFile,enabled);}
+   catch{
+    if(previous!=enabled)startupEntry.Enabled=previous;
+    throw;
    }
-   startup.Checked=enabled;
-   File.WriteAllText(Path.Combine(root,"startup.pref"),enabled?"on":"off");
-  }catch(Exception ex){tray.ShowBalloonTip(4000,"JohnBoard startup",ex.Message,ToolTipIcon.Warning);}
+   SendPreferences();
+  }catch(Exception){
+   SendPreferences("startup");
+   if(background||web==null||!ContainsFocus)
+    tray.ShowBalloonTip(4000,"JohnBoard","Could not save Start with Windows.",ToolTipIcon.Warning);
+  }
+ }
+ void SetUpdateCheck(bool enabled){
+  try{
+   SaveChoice(updateCheckFile,enabled);
+   checkAtStartup=enabled;
+   SendPreferences();
+  }catch(Exception){SendPreferences("updates");}
+ }
+ bool HandlePreferenceCommand(string msg){
+  switch(msg){
+   case "preferences:status":SendPreferences();return true;
+   case "preferences:startup:on":SetStartup(true);return true;
+   case "preferences:startup:off":SetStartup(false);return true;
+   case "preferences:updates:on":SetUpdateCheck(true);return true;
+   case "preferences:updates:off":SetUpdateCheck(false);return true;
+   default:return false;
+  }
+ }
+ bool UpdateCheckDue(){
+  // Read the current choice at the first tick so changes during launch count.
+  if(schedule.Interval!=StartupDelay)return true;
+  schedule.Interval=UpdateInterval;
+  return checkAtStartup;
+ }
+ void LoadPreferences(bool quiet){
+  try{
+   if(File.Exists(updateCheckFile))checkAtStartup=File.ReadAllText(updateCheckFile).Trim()!="off";
+  }catch(IOException){checkAtStartup=false;}
+  catch(UnauthorizedAccessException){checkAtStartup=false;}
+  RefreshStartup();
+  // Preserve a disabled entry across upgrades. Refresh the path only when
+  // Windows still has the entry and the user launches a new copy.
+  if(!File.Exists(startupFile)||(startup.Enabled&&startup.Checked&&!quiet)){
+   SetStartup(true);
+  }
  }
  void Begin(bool quiet){
   background=quiet;
-  var pref=Path.Combine(root,"startup.pref");
-  if(!File.Exists(pref))SetStartup(true);
-  else if(File.ReadAllText(pref)=="on"){
-   using(var key=Registry.CurrentUser.OpenSubKey(RunKey)){
-    startup.Checked=key!=null&&key.GetValue("JohnBoard")!=null;
-   }
-   if(startup.Checked&&!quiet)SetStartup(true);
-  }
+  LoadPreferences(quiet);
+  schedule.Start();
   if(!quiet)RestoreWindow();
   else if(File.Exists(Path.Combine(root,"sync.active")))LoadApp();
  }
@@ -207,7 +288,7 @@ partial class JohnBoard:Form {
   if(web!=null){
    web.Visible=true;
    if(web.CoreWebView2!=null){
-    web.CoreWebView2.Resume();SendUpdateState();SendWindowState();
+    web.CoreWebView2.Resume();SendUpdateState();SendPreferences();SendWindowState();
    }
   }
   LoadApp();
@@ -251,7 +332,7 @@ partial class JohnBoard:Form {
     if(!e.Source.StartsWith(url))return;
     string msg;
     try{msg=e.TryGetWebMessageAsString();}catch(ArgumentException){return;}
-    if(string.IsNullOrEmpty(msg)||HandleWindowCommand(msg))return;
+    if(quitting||string.IsNullOrEmpty(msg)||HandleWindowCommand(msg)||HandlePreferenceCommand(msg))return;
     if(msg=="updates:status"){SendUpdateState();return;}
     if(msg=="updates:check"){CheckUpdates(true);return;}
     if(msg.StartsWith("https://discord.com/oauth2/authorize?"))Process.Start(msg);

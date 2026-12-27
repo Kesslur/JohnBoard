@@ -28,6 +28,7 @@ with tempfile.TemporaryDirectory(prefix='JohnBoardFrame-') as tmp:
     try:
         assert server.stdout.readline().decode().strip() == origin
         subprocess.run([str(test), tmp, origin+'/', os.environ.get('JB_FRAME_SNAPSHOT','')], check=True, timeout=35)
+        subprocess.run([str(test), tmp, '--restart'], check=True, timeout=10)
     finally:
         server.terminate()
         server.wait()

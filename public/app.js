@@ -5,13 +5,25 @@ let refreshTimer,idleTimer,revision,reconnecting=null,importJob=null
 const dlg=$('dialog'),query=el('query'),volume=el('volume'),sort=el('sort'),grid=el('grid')
 const add=el('add')
 const preferences=el('preferences')
+function syncOverlay(){
+ const prompt=document.documentElement.classList.contains('prompt')
+ for(const item of document.querySelectorAll('main,.libraries'))item.inert=prompt||!preferences.hidden
+ el('settings').inert=prompt
+}
 function showSettings(open){
- preferences.hidden=!open
+ if(open===!preferences.hidden)return
+ preferences.hidden=el('settingsBackdrop').hidden=!open
+ document.documentElement.classList.toggle('settingsOpen',open)
+ syncOverlay()
  el('settings').setAttribute('aria-expanded',String(open))
- if(open)el('done').focus()
+ if(open){
+  $('.settingsBody').scrollTop=0
+  el('done').focus({preventScroll:true})
+  window.chrome?.webview?.postMessage('preferences:status')
+ }else el('settings').focus({preventScroll:true})
 }
 el('settings').onclick=()=>showSettings(preferences.hidden)
-el('done').onclick=()=>{showSettings(false);el('settings').focus()}
+el('done').onclick=el('settingsBackdrop').onclick=()=>showSettings(false)
 el('personalLibrary').onclick=personalLibrary
 function toast(msg){el('toast').textContent=msg;clearTimeout(notice);notice=setTimeout(()=>el('toast').textContent='',4500)}
 window.onunhandledrejection=e=>{if(dlg.open)el('error').textContent=e.reason.message;else toast(e.reason.message)}
@@ -214,15 +226,15 @@ onkeydown=e=>{
   }
   return
  }
- if(e.key==='Escape'){
-  if(!preferences.hidden){showSettings(false);el('settings').focus()}
-  else stop()
+ if(!preferences.hidden){
+  if(e.key==='Escape')showSettings(false)
+  return
  }
- if(e.key==='/'&&document.activeElement!==query){e.preventDefault();showSettings(false);query.focus()}
+ if(e.key==='Escape'&&!e.repeat)stop()
+ if(e.key==='/'&&document.activeElement!==query){e.preventDefault();query.focus()}
 }
 document.onclick=async e=>{
  const b=e.target.closest('button'),a=e.target.closest('article')
- if(!e.target.closest('#preferences,#settings'))showSettings(false)
  if(b?.hasAttribute('data-view')){view=+b.dataset.view;selected=[];query.value='';sort.selectedIndex=0}
  else if(b?.hasAttribute('data-tag')){
   const tag=tags[b.dataset.tag]
@@ -238,7 +250,7 @@ document.onclick=async e=>{
 }
 function desktopPrompt(open){
  document.documentElement.classList.toggle('prompt',open)
- for(const item of document.querySelectorAll('main,.libraries,#settings'))item.inert=open
+ syncOverlay()
 }
 dlg.addEventListener('close',()=>{if(!dlg.open)desktopPrompt(false)})
 function modal(name,html,label,fn,extra=''){
@@ -403,7 +415,7 @@ function fileDrag(e){
  // when a file is released anywhere outside the upload button.
  if(dlg.open&&e.target===el('files'))return
  e.preventDefault()
- const over=add.contains(e.target)&&!add.disabled&&!add.hidden&&!dlg.open
+ const over=add.contains(e.target)&&!add.disabled&&!add.hidden&&!dlg.open&&preferences.hidden
  if(e.type==='drop'){
   highlightDrop(false)
   if(over)importFiles([...transfer.files])

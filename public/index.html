@@ -16,27 +16,41 @@
   </div>
   <div class="brand"><img src="/JohnBoard.ico" alt="">JohnBoard <span id="version"></span></div>
   <div class="profile">
-    <button id="settings" title="Settings" aria-label="Settings" aria-expanded="false" aria-controls="preferences"><span class="symbol" aria-hidden="true">&#xE713;</span></button>
+    <button id="settings" title="Settings" aria-label="Settings" aria-haspopup="dialog" aria-expanded="false" aria-controls="preferences"><span class="symbol" aria-hidden="true">&#xE713;</span></button>
     <div id="windowButtons" hidden>
       <button id="minimize" class="symbol" title="Minimize to tray" aria-label="Minimize to tray">&#xE921;</button>
       <button id="maximize" class="symbol" title="Maximize" aria-label="Maximize">&#xE922;</button>
       <button id="closeWindow" class="symbol" title="Close to tray" aria-label="Close to tray">&#xE8BB;</button>
     </div>
   </div>
-  <section id="preferences" hidden aria-label="Settings">
-    <div class="sectionTitle"><h2>Settings</h2><button id="done">Done</button></div>
-    <div class="accountRow">Discord<button id="account" class="discord"></button></div>
+</header>
+<div id="settingsBackdrop" hidden aria-hidden="true"></div>
+<section id="preferences" hidden role="dialog" aria-labelledby="settingsTitle">
+  <div class="sectionTitle"><h2 id="settingsTitle">Settings</h2><button id="done">Done</button></div>
+  <div class="settingsBody">
+    <div class="settingRow" id="startupRow" hidden>
+      <div><label for="startWithWindows">Start with Windows</label><p id="startupHelp">Open in the tray at sign-in.</p></div>
+      <button type="button" id="startWithWindows" role="switch" aria-checked="false" aria-describedby="startupHelp"><span aria-hidden="true"></span></button>
+    </div>
+    <div class="settingRow">Discord<button id="account" class="discord"></button></div>
     <div id="usage"></div>
-    <section id="artInfo" hidden>
-      <div class="artLine"><b>Server artwork</b><button id="refreshArt" type="button" title="Refresh server artwork" aria-label="Refresh server artwork"><i data-lucide="refresh-cw"></i></button></div>
-      <p id="artStatus" role="status"></p>
+    <section id="artInfo" class="settingRow" hidden>
+      <div>Server artwork<p id="artStatus" role="status"></p></div>
+      <button id="refreshArt" type="button" title="Refresh server artwork" aria-label="Refresh server artwork"><i data-lucide="refresh-cw"></i></button>
     </section>
     <section id="updates" hidden>
-      <button type="button" id="checkUpdates"><i data-lucide="refresh-cw"></i><span>Check for updates</span></button>
-      <div id="updateStatus" role="status" aria-live="polite"></div>
+      <div class="settingRow">
+        <div>JohnBoard <span id="installedVersion"></span><p id="updateStatus" role="status"></p></div>
+        <button type="button" id="checkUpdates"><i data-lucide="refresh-cw"></i><span>Check for updates</span></button>
+      </div>
+      <div id="updateCheckRow" class="settingRow" hidden>
+        <div><label for="checkAtStartup">Check for updates at startup</label><p id="updateCheckHelp">Check 30 seconds after launch.</p></div>
+        <button type="button" id="checkAtStartup" role="switch" aria-checked="false" aria-describedby="updateCheckHelp"><span aria-hidden="true"></span></button>
+      </div>
     </section>
-  </section>
-</header>
+    <p id="preferenceStatus" role="status" hidden>Changes are saved automatically.</p>
+  </div>
+</section>
 <main>
   <section id="hero" aria-label="Current library">
     <img id="serverBanner" alt="" referrerpolicy="no-referrer" hidden>

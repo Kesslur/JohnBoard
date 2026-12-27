@@ -66,7 +66,9 @@ No dedicated host or cloud storage account is needed. Public Hyperswarm discover
 
 ## Startup and tray
 
-Launch JohnBoard.exe once from its permanent folder. Windows sign-in starts it quietly by default for that user. Right-click the JohnBoard tray icon to toggle **Start with Windows** or choose **Quit JohnBoard**.
+Launch JohnBoard.exe once from its permanent folder. **Settings → Start with Windows** opens JohnBoard quietly in the tray at sign-in. This defaults to on for new users and stays in sync with the same option in the tray menu.
+
+Open the gear to change settings. JohnBoard dims the library and saves changes automatically for your Windows account. Click the dimmed area, press **Esc** or select **Done** to return to the library.
 
 Minimize and Close both hide the window in the system tray. Click the JohnBoard icon once, choose **Open JohnBoard** from its menu or launch the app again to return to the same view. If you disconnect a monitor, JohnBoard moves an unreachable window back onto a connected display.
 
@@ -76,7 +78,7 @@ At sign-in, a valid profile with joined boards resumes peer sync. The desktop vi
 
 ## Automatic updates
 
-The desktop and host check GitHub 30 seconds after launch and every six hours. No GitHub login or token is needed. If GitHub is offline or the signature is invalid, the current version stays installed.
+By default, the desktop and host check GitHub 30 seconds after launch and every six hours. Turn off **Settings → Check for updates at startup** to skip the desktop launch check. Manual checks, the six-hour schedule and the separate bot host continue to work. No GitHub login or token is needed. If GitHub is offline or the signature is invalid, the current version stays installed.
 
 * **Desktop** — Select **Settings → Check for updates** or use the tray menu. The desktop fetches [JohnBoard-Desktop releases](https://github.com/Kesslur/JohnBoard-Desktop/releases/latest). After verification, restart now or fully quit from the tray and reopen later. The window close button only hides the app.
 * **Host** — Select **Check for updates** at the top of the host setup window. The Windows service fetches [JohnBoard releases](https://github.com/Kesslur/JohnBoard/releases/latest). It switches versions once JohnBoard has left every voice channel. The service wrapper picks up the verified version on the next service start.

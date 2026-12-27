@@ -9,6 +9,62 @@ using System.Runtime.InteropServices;
 using Microsoft.Web.WebView2.Core;
 
 partial class JohnBoard {
+ // Keep the Windows Run key and installed profile completely outside this test.
+ class TestStartupEntry:StartupEntry {
+  readonly string path;
+  public TestStartupEntry(string root){path=Path.Combine(root,"test-entry");}
+  public override bool Enabled {
+   get{return File.Exists(path);}
+   set{if(value)File.WriteAllText(path,"enabled");else File.Delete(path);}
+  }
+ }
+ async Task CheckPreferences(){
+  var core=web.CoreWebView2;
+  Check(startup.Checked&&checkAtStartup&&schedule.Interval==30000,"Default startup choices");
+  Check(!HandlePreferenceCommand("preferences:startup:other"),"Unknown preference command");
+  await core.ExecuteScriptAsync("el('settings').click()");
+  await WaitJS("!el('settingsBackdrop').hidden && el('startWithWindows').ariaChecked==='true' && el('checkAtStartup').ariaChecked==='true'");
+  await core.ExecuteScriptAsync("el('startWithWindows').click()");
+  await WaitJS("el('startWithWindows').ariaChecked==='false'");
+  Check(!startup.Checked&&!startupEntry.Enabled&&File.ReadAllText(startupFile)=="off","Settings to tray");
+  using(File.Open(startupFile,FileMode.Open,FileAccess.Read,FileShare.None)){
+   await core.ExecuteScriptAsync("el('startWithWindows').click()");
+   await WaitJS("el('preferenceStatus').classList.contains('error') && el('startWithWindows').ariaChecked==='false'");
+   Check(!startupEntry.Enabled&&!startup.Checked,"Failed save left startup enabled");
+  }
+  Check(File.ReadAllText(startupFile)=="off","Failed save changed startup file");
+  startup.PerformClick();
+  await WaitJS("el('startWithWindows').ariaChecked==='true'");
+  Check(startup.Checked&&startupEntry.Enabled&&File.ReadAllText(startupFile)=="on","Tray to settings");
+  HideToTray();
+  startup.PerformClick();
+  ClickTray();
+  await WaitJS("!document.hidden && el('startWithWindows').ariaChecked==='false'");
+  await core.ExecuteScriptAsync("el('checkAtStartup').click()");
+  await WaitJS("el('checkAtStartup').ariaChecked==='false'");
+  Check(!checkAtStartup&&File.ReadAllText(updateCheckFile)=="off","Save startup check");
+  using(File.Open(updateCheckFile,FileMode.Open,FileAccess.Read,FileShare.None)){
+   await core.ExecuteScriptAsync("el('checkAtStartup').click()");
+   await WaitJS("el('preferenceStatus').classList.contains('error') && el('checkAtStartup').ariaChecked==='false'");
+   Check(!checkAtStartup,"A rejected write changed the schedule");
+  }
+  Check(File.ReadAllText(updateCheckFile)=="off","Failed save changed update file");
+  Check(!UpdateCheckDue()&&schedule.Interval==21600000&&UpdateCheckDue(),"Skip only the first check");
+  await core.ExecuteScriptAsync("el('done').click()");
+  await WaitJS("!document.querySelector('main').inert && el('settings')===document.activeElement");
+ }
+ void CheckRestart(){
+  Check(!startup.Checked&&!startupEntry.Enabled&&!checkAtStartup,"Restart with both switches off");
+  Check(!UpdateCheckDue()&&UpdateCheckDue(),"Disabled check after restart");
+  SetStartup(true);
+  SetUpdateCheck(true);
+  Check(startupEntry.Enabled&&File.ReadAllText(updateCheckFile)=="on","Re-enable both switches");
+  // A Windows entry removed separately should stay removed on the next launch.
+  startupEntry.Enabled=false;
+  LoadPreferences(false);
+  Check(!startup.Checked&&!startupEntry.Enabled,"Overrode external removal");
+  Console.WriteLine("Restart with saved choices, initial check, periodic checks and Windows entry reconciliation passed.");
+ }
  // The very first test window stays out of the way. On restore use the same
  // Show() behavior as the released app. SW_SHOWNOACTIVATE restores minimized
  // windows implicitly, masking a window left at the minimized coordinates.
@@ -201,6 +257,7 @@ partial class JohnBoard {
   CheckFramePainting();
   await core.ExecuteScriptAsync("document.getElementById('cancel').click()");
   await WaitJS("!document.querySelector('main').inert");
+  await CheckPreferences();
   await CheckDrop();
   Size=new Size(Pixels(720),Pixels(600));
   await WaitJS("innerWidth<720 && innerWidth>=708 && document.documentElement.scrollWidth<=innerWidth");
@@ -212,9 +269,16 @@ partial class JohnBoard {
  }
  internal static void RunTest(string[] args){
   Application.EnableVisualStyles();
-  using(var form=new JohnBoard(args[0])){
+  using(var form=new JohnBoard(args[0],new TestStartupEntry(args[0]))){
    form.schedule.Stop();
    form.tray.Visible=false;
+   form.LoadPreferences(false);
+   if(args[1]=="--restart"){
+    try{form.CheckRestart();}finally{form.Quit();}
+    return;
+   }
+   Check(form.UpdateCheckDue()&&form.schedule.Interval==21600000,"Enabled startup check");
+   form.schedule.Interval=StartupDelay;
    form.ShowInTaskbar=false;
    form.Opacity=0;
    form.Shown+=async delegate{
