@@ -9,8 +9,88 @@ using System.Runtime.InteropServices;
 using Microsoft.Web.WebView2.Core;
 
 partial class JohnBoard {
- protected override bool ShowWithoutActivation { get {return true;} }
+ // The very first test window stays out of the way. On restore use the same
+ // Show() behavior as the released app. SW_SHOWNOACTIVATE restores minimized
+ // windows implicitly, masking a window left at the minimized coordinates.
+ protected override bool ShowWithoutActivation { get {return !frameReady;} }
  static void Check(bool valid,string test){if(!valid)throw new Exception(test);}
+ [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
+ [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr window,out NativeRect rect);
+ void CheckRestored(Rectangle expected,string step){
+  NativeRect r;
+  Check(GetWindowRect(Handle,out r),"Window rectangle");
+  var actual=Rectangle.FromLTRB(r.Left,r.Top,r.Right,r.Bottom);
+  Check(!IsIconic(Handle)&&IsWindowVisible(Handle)&&Visible&&!background,step+" still minimized or hidden");
+  Check(actual==expected&&Bounds==expected,step+" expected "+expected+" native "+actual+" WinForms "+Bounds);
+  Check(web.Visible&&!web.CoreWebView2.IsSuspended&&IsWindowVisible(web.Handle),step+" WebView hidden");
+ }
+ void ClickTray(int clicks=1,MouseButtons button=MouseButtons.Left){
+  // Exercise the actual NotifyIcon event wiring without clicking Explorer
+  // or the copy of JohnBoard running on the user's desktop.
+  var flags=System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic;
+  var fire=typeof(NotifyIcon).GetMethod(clicks==1?"OnMouseClick":"OnMouseDoubleClick",flags);
+  fire.Invoke(tray,new object[]{new MouseEventArgs(button,clicks,0,0,0)});
+ }
+ async Task CheckTray(){
+  var core=web.CoreWebView2;
+  var normal=Bounds;
+  int idle=0;
+  core.WebMessageReceived+=(o,e)=>{if(e.TryGetWebMessageAsString()=="idle")idle++;};
+  await core.ExecuteScriptAsync("document.getElementById('query').value='Native'");
+  foreach(var id in new[]{"minimize","closeWindow"}){
+   int before=idle;
+   await core.ExecuteScriptAsync("document.getElementById('"+id+"').click()");
+   for(int i=0;Visible&&i<40;i++)await Task.Delay(50);
+   Check(!Visible&&background&&!quitting&&!web.IsDisposed,"Tray "+id);
+   Check(!IsIconic(Handle)&&!IsWindowVisible(Handle)&&Bounds==normal,"Hidden without minimizing "+id);
+   // Leave the window in the tray long enough for the idle handshake.
+   for(int i=0;!core.IsSuspended&&i<90;i++)await Task.Delay(50);
+   Check(idle>before,"WebView did not request suspension");
+   Console.WriteLine("Idle "+id+" suspended "+core.IsSuspended);
+   ClickTray(1,MouseButtons.Right);
+   Check(!Visible,"Right-click must not open the app");
+   if(id=="minimize")ClickTray();
+   else tray.ContextMenuStrip.Items[0].PerformClick();
+   CheckRestored(normal,id);
+   await WaitJS("!document.hidden && document.getElementById('query').value==='Native'");
+   Check(WindowState==FormWindowState.Normal,"Resume from tray");
+   CheckEdges();
+   CheckFramePainting();
+  }
+  // A Windows system command and direct native minimization are distinct
+  // paths. Exercise both at normal size and maximized.
+  foreach(bool full in new[]{false,true}){
+   if(full)HandleWindowCommand("window:maximize");
+   var expected=Bounds;
+   var minimize=Message.Create(Handle,WM_SYSCOMMAND,(IntPtr)(SC_MINIMIZE|2),IntPtr.Zero);
+   WndProc(ref minimize);
+   Check(background&&!Visible&&!IsIconic(Handle),"System minimize");
+   ClickTray();ClickTray(2);
+   CheckRestored(expected,"Double-click");
+   const int SW_MINIMIZE=6;
+   ShowWindow(Handle,SW_MINIMIZE);
+   Check(background&&!Visible&&IsIconic(Handle),"Native minimize");
+   RestoreWindow();
+   CheckRestored(expected,"Native restore");
+   Check(IsZoomed(Handle)==full,"Keep maximized state");
+   await WaitJS("!document.hidden && document.getElementById('query').value==='Native'");
+   if(full)HandleWindowCommand("window:maximize");
+   CheckRestored(normal,"Normal size after tray");
+  }
+  for(int i=0;i<6;i++){
+   HandleWindowCommand("window:minimize");
+   ClickTray();
+   CheckRestored(normal,"Repeated tray restore");
+  }
+  Check(File.ReadAllText(sizeFile).Trim()=="720 600 normal","Remember normal window size");
+  // Simulate a monitor being removed without changing any display settings.
+  HideToTray();
+  Location=new Point(SystemInformation.VirtualScreen.Right+300,normal.Top);
+  Check(!SystemInformation.VirtualScreen.IntersectsWith(Bounds),"Off-screen fixture");
+  tray.ContextMenuStrip.Items[0].PerformClick();
+  Check(Screen.FromHandle(Handle).WorkingArea.Contains(Bounds),"Restore on a connected screen");
+  await WaitJS("!document.hidden && document.getElementById('query').value==='Native'");
+ }
  [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr handle);
  [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr handle,IntPtr dc);
  [DllImport("gdi32.dll")] static extern int GetPixel(IntPtr dc,int x,int y);
@@ -108,10 +188,12 @@ partial class JohnBoard {
   WndProc(ref twice);
   await WaitJS("document.getElementById('maximize').title==='Restore down'");
   Check(WindowState==FormWindowState.Maximized,"Native caption double-click");
+  var maximized=Bounds;
   HandleWindowCommand("window:minimize");
   Check(background&&!Visible,"Hide maximized window");
-  RestoreWindow();
-  await WaitJS("!document.hidden");
+  ClickTray();
+  CheckRestored(maximized,"Maximized tray");
+  await WaitJS("!document.hidden && dlg.open");
   Check(WindowState==FormWindowState.Maximized&&Visible,"Restore maximized window");
   WndProc(ref twice);
   await WaitJS("document.getElementById('maximize').title==='Maximize'");
@@ -125,18 +207,8 @@ partial class JohnBoard {
   await Task.Delay(180);
   if(snapshot.Length>0)using(var f=File.Create(snapshot))await core.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png,f);
   Check(!HandleWindowCommand("window:unknown"),"Unexpected frame command");
-  foreach(var id in new[]{"minimize","closeWindow"}){
-   await core.ExecuteScriptAsync("document.getElementById('"+id+"').click()");
-   for(int i=0;Visible&&i<40;i++)await Task.Delay(50);
-   Check(!Visible&&background&&!quitting&&!web.IsDisposed,"Tray "+id);
-   RestoreWindow();
-   await WaitJS("!document.hidden");
-   Check(Visible&&!background&&WindowState==FormWindowState.Normal,"Resume from tray");
-   CheckEdges();
-   CheckFramePainting();
-  }
-  Check(File.ReadAllText(sizeFile).Trim()=="720 600 normal","Remember normal window size");
-  Console.WriteLine("Native window passed at "+dpi+" DPI. Dark frame on focus changes, file drop, picker, edges, taskbar, restore, saved size and tray commands.");
+  await CheckTray();
+  Console.WriteLine("Native window passed at "+dpi+" DPI. Dark frame, file drop, picker, edges, activation, tray, native minimize, maximize and monitor recovery.");
  }
  internal static void RunTest(string[] args){
   Application.EnableVisualStyles();

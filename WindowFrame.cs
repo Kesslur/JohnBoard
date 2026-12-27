@@ -9,6 +9,7 @@ partial class JohnBoard {
  // The WebView draws the caption. Windows still owns resizing, the system
  // menu, snapping, and the maximize/restore operation during a caption drag.
  const int WM_GETMINMAXINFO=0x24,WM_NCCALCSIZE=0x83,WM_NCHITTEST=0x84,WM_NCPAINT=0x85,WM_NCACTIVATE=0x86,WM_DPICHANGED=0x2E0;
+ const int WM_SYSCOMMAND=0x112,SC_MINIMIZE=0xF020;
  const int ResizeMargin=5;
  [StructLayout(LayoutKind.Sequential)]
  struct MinMaxInfo {public Point Reserved,MaxSize,MaxPosition,MinTrackSize,MaxTrackSize;}
@@ -63,6 +64,19 @@ partial class JohnBoard {
    File.WriteAllText(sizeFile,normalSize.Width+" "+normalSize.Height+(previous==FormWindowState.Maximized?" max":" normal"));
   }catch(IOException){}catch(UnauthorizedAccessException){}
  }
+ void EnsureOnScreen(){
+  // A display may have been disconnected while the window was in the tray.
+  // Preserve snapped positions and negative coordinates on secondary screens.
+  if(WindowState!=FormWindowState.Normal)return;
+  var titleBar=new Rectangle(Left,Top,Width,Pixels(60));
+  foreach(var screen in Screen.AllScreens){
+   var part=Rectangle.Intersect(screen.WorkingArea,titleBar);
+   if(part.Width>=Pixels(80)&&part.Height>=Pixels(18))return;
+  }
+  var area=Screen.FromPoint(Cursor.Position).WorkingArea;
+  int w=Math.Min(Width,area.Width),h=Math.Min(Height,area.Height);
+  Bounds=new Rectangle(area.Left+(area.Width-w)/2,area.Top+(area.Height-h)/2,w,h);
+ }
  void EnableCaption(CoreWebView2 core){
   try{
    // Set this before the first navigation. CSS app-region delegates title-bar
@@ -98,7 +112,7 @@ partial class JohnBoard {
   if(!integrated||quitting)return false;
   switch(msg){
    case "window:status":SendWindowState();return true;
-   case "window:minimize":WindowState=FormWindowState.Minimized;return true;
+   case "window:minimize":HideToTray();return true;
    case "window:maximize":WindowState=WindowState==FormWindowState.Maximized?FormWindowState.Normal:FormWindowState.Maximized;return true;
    case "window:closeWindow":Close();return true; // normal close-to-tray behavior
    default:return false;
@@ -110,6 +124,12 @@ partial class JohnBoard {
    using(var pen=new Pen(Color.FromArgb(43,46,61),Pixels(1)))e.Graphics.DrawRectangle(pen,0,0,ClientSize.Width-1,ClientSize.Height-1);
  }
  protected override void WndProc(ref Message m){
+  // Hide directly for the system menu and taskbar too, so the HWND keeps
+  // its normal or maximized bounds while JohnBoard lives in the tray.
+  if(m.Msg==WM_SYSCOMMAND&&(m.WParam.ToInt64()&0xfff0)==SC_MINIMIZE&&!quitting){
+   HideToTray();
+   m.Result=IntPtr.Zero;return;
+  }
   if(integrated){
    switch(m.Msg){
     case WM_NCACTIVATE:

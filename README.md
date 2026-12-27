@@ -66,7 +66,9 @@ No dedicated host or cloud storage account is needed. Public Hyperswarm discover
 
 ## Startup and tray
 
-Launch JohnBoard.exe once from its permanent folder. Windows sign-in starts it quietly by default for that user. Right-click the JohnBoard tray icon to toggle Start with Windows or choose Quit JohnBoard. Minimize and Close both hide the window. Click the tray icon or launch the EXE again to reopen it.
+Launch JohnBoard.exe once from its permanent folder. Windows sign-in starts it quietly by default for that user. Right-click the JohnBoard tray icon to toggle **Start with Windows** or choose **Quit JohnBoard**.
+
+Minimize and Close both hide the window in the system tray. Click the JohnBoard icon once, choose **Open JohnBoard** from its menu or launch the app again to return to the same view. If you disconnect a monitor, JohnBoard moves an unreachable window back onto a connected display.
 
 Drag the top bar to move the window or double-click it to maximize and restore. JohnBoard remembers the last window size and maximized state. Older WebView2 runtimes can use the standard Windows caption.
 

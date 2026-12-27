@@ -131,14 +131,15 @@ partial class JohnBoard:Form {
   menu.Items.Add("Quit JohnBoard",null,delegate{Quit();});
   tray.Text="JohnBoard";tray.Icon=Icon;
   tray.ContextMenuStrip=menu;
-  tray.MouseClick+=(o,e)=>{if(e.Button==MouseButtons.Left)RestoreWindow();};
+  tray.MouseClick+=TrayClick;
+  tray.MouseDoubleClick+=TrayClick;
   tray.Visible=true;
   Resize+=delegate{
-   if(WindowState==FormWindowState.Minimized)Minimize();
+   if(WindowState==FormWindowState.Minimized)HideToTray();
    else {previous=WindowState;FrameChanged();}
   };
   FormClosing+=(o,e)=>{
-   if(!quitting&&e.CloseReason==CloseReason.UserClosing){e.Cancel=true;Minimize();}
+   if(!quitting&&e.CloseReason==CloseReason.UserClosing){e.Cancel=true;HideToTray();}
    else Quit();
   };
  }
@@ -173,23 +174,40 @@ partial class JohnBoard:Form {
   if(server!=null&&!server.HasExited)server.Kill();
   Application.ExitThread();
  }
- void Minimize(){
+ void TrayClick(object sender,MouseEventArgs e){
+  if(e.Button==MouseButtons.Left)RestoreWindow();
+ }
+ void HideToTray(){
+  if(quitting)return;
   SaveWindowSize();
-  background=true;Hide();
-  if(web==null||web.CoreWebView2==null)return;
-  web.Visible=false;
-  try{web.CoreWebView2.MemoryUsageTargetLevel=CoreWebView2MemoryUsageTargetLevel.Low;}catch(NotImplementedException){}
+  background=true;
+  // Let the page finish playback or an import before its idle message
+  // requests suspension. WebView2 lowers memory use when it suspends.
+  if(web!=null)web.Visible=false;
+  Hide();
  }
  [System.Runtime.InteropServices.DllImport("user32.dll")]
  static extern bool ShowWindow(IntPtr window,int command);
+ [System.Runtime.InteropServices.DllImport("user32.dll")]
+ static extern bool IsIconic(IntPtr window);
  void RestoreWindow(){
   if(quitting)return;
-  background=false;WindowState=previous;Show();ShowWindow(Handle,previous==FormWindowState.Maximized?3:5);Activate();
+  var target=previous;
+  background=false;
+  // Windows can still minimize the HWND directly (e.g. Show Desktop).
+  // Setting WindowState while hidden only updates WinForms' saved state.
+  // SW_SHOW leaves an iconic HWND minimized. Restore it before Show().
+  const int SW_RESTORE=9;
+  if(IsIconic(Handle))ShowWindow(Handle,SW_RESTORE);
+  if(WindowState!=target)WindowState=target;
+  if(!Visible)Show();
+  EnsureOnScreen();
+  BringToFront();
+  Activate();
   if(web!=null){
    web.Visible=true;
    if(web.CoreWebView2!=null){
     web.CoreWebView2.Resume();SendUpdateState();SendWindowState();
-    try{web.CoreWebView2.MemoryUsageTargetLevel=CoreWebView2MemoryUsageTargetLevel.Normal;}catch(NotImplementedException){}
    }
   }
   LoadApp();
@@ -243,7 +261,7 @@ partial class JohnBoard:Form {
     }
    };
    core.Navigate(url);
-   if(background)Minimize();
+   if(background)HideToTray();
  }
 }
 
