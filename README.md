@@ -35,6 +35,8 @@ Rows show the sound name, duration, tags and waveform. Play sends the clip to th
 
 With desktop and host v1.5.0 or newer, the library checks for updated icon and banner hashes during its regular refresh. The desktop loads images from [Discord’s CDN](https://docs.discord.com/developers/reference#image-formatting), tries PNG if WebP fails and uses a waveform when there is no banner. **Settings → Server artwork** shows the host version when available and offers a manual refresh. If the host sends neither artwork nor a version, use **Check for updates** on the bot PC. Keep the server open in JohnBoard. No new sign-in or bot invite is needed.
 
+If the host restarts, **Reconnecting…** appears in the top card. The app keeps your selected channel, search and filters during brief outages. Wait for **Ready for Discord** before playing or uploading. A missed play is never queued. Losing access to the channel sends you back to the picker.
+
 ## Share sounds
 
 1. Open Boards and choose Create board. Send the private code only to trusted friends. Anyone with the code can join, download, redistribute and add sounds. Direct connections can reveal network addresses.

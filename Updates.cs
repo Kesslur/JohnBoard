@@ -6,8 +6,8 @@ using System.Reflection;
 using System.Security.Cryptography;
 using System.Diagnostics;
 using System.Threading;
-[assembly: AssemblyVersion("1.5.0.0")]
-[assembly: AssemblyFileVersion("1.5.0.0")]
+[assembly: AssemblyVersion("1.5.1.0")]
+[assembly: AssemblyFileVersion("1.5.1.0")]
 
 internal static class Updates {
  internal static readonly Version Current=Assembly.GetExecutingAssembly().GetName().Version;

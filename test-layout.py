@@ -8,6 +8,7 @@ from urllib.parse import urlparse
 from playwright.sync_api import expect, sync_playwright
 
 url = 'http://127.0.0.1:3921'
+desktop_version = json.loads(Path('package.json').read_text())['version']
 room = dict(id='88', guild='55', server='Afterglow', channel='Lounge', name='Afterglow / Lounge',
             icon='a' * 32, banner='b' * 32)
 names = ['Sparkle', 'Take two', 'Night drive', 'Applause', 'Rewind', 'High five', 'Drum roll', 'Encore']
@@ -30,6 +31,7 @@ assets = []
 art = {}
 changes = []
 restart = []
+plays = []
 
 
 def intercept(route):
@@ -44,9 +46,10 @@ def intercept(route):
         if path == '/api/changes':
             changes.append(uri.query)
             if restart:
-                restart.pop()
-                return route.fulfill(status=503, body='Host restarting')
+                return route.fulfill(status=restart.pop(), body='Host unavailable')
             return route.fulfill(json=dict(version='1', artwork=art.get('latest')))
+        if path.startswith('/api/voice/play/'):
+            plays.append(path)
         if path.startswith('/api/'):
             return route.fulfill(body='1')
         return route.continue_()
@@ -143,13 +146,13 @@ try:
         page.add_init_script('''window.chrome.webview = {
           addEventListener(_,cb){this.receive = cb},
           postMessage(msg){
-            if(msg==='updates:status') this.receive({data:'update|current|1.5.0|'})
+            if(msg==='updates:status') this.receive({data:'update|current|VERSION|'})
             if(msg==='window:status') this.receive({data:'window|normal'})
           }
-        }''')
+        }'''.replace('VERSION',desktop_version))
         page.goto(url)
         page.click('[data-room]')
-        expect(page.locator('.topbar #version')).to_contain_text('1.5.0')
+        expect(page.locator('.topbar #version')).to_contain_text(desktop_version)
         expect(page.locator('#hero h1')).to_have_text(room['server'])
         for selector in ['#serverIcon', '#serverBanner']:
             expect(page.locator('#hero ' + selector)).to_be_visible()
@@ -203,9 +206,19 @@ try:
         expect(page.locator('#artStatus')).to_contain_text('check for updates')
         expect(page.locator('#account')).to_contain_text('Avery')
         page.click('#done')
-        restart.append(True)
+        restart.extend([503, 503])
+        page.fill('#query', 'sparkle')
+        prior_plays = len(plays)
         art['latest']=dict(guild='59',icon='a_'+'1'*32,banner='2'*32,hostVersion='1.5.0')
-        expect(page.locator('#serverIcon')).to_be_visible(timeout=14000)
+        expect(page.locator('#status')).to_have_text('Reconnecting…',timeout=9000)
+        expect(page.locator('#add')).to_be_disabled()
+        page.locator('.play').first.click()
+        expect(page.locator('#serverIcon')).to_be_visible(timeout=16000)
+        expect(page.locator('#status')).to_have_text('Ready for Discord')
+        expect(page.locator('#add')).to_be_enabled()
+        expect(page.locator('#query')).to_have_value('sparkle')
+        assert len(plays)==prior_plays
+        page.fill('#query', '')
         expect(page.locator('#serverBanner')).to_be_visible()
         assert changes[-1]=='art=1&version=1&room=59',changes[-1]
         assert page.locator('#serverBanner').get_attribute('src').endswith('.png?size=1024')
@@ -226,6 +239,13 @@ try:
         assert room['banner'] in page.locator('#serverBanner').get_attribute('src')
         page.click('#done')
         art.clear()
+        # A server denying access must immediately close the selected library.
+        restart.append(409)
+        expect(page.locator('[data-room]')).to_be_visible(timeout=9000)
+        expect(page.locator('#serverIcon')).to_be_hidden()
+        assert page.evaluate('destination===null')
+        page.click('[data-room]')
+        expect(page.locator('#hero h1')).to_have_text(room['server'])
         page.click('#voice')
         page.click('#personal')
         expect(page.locator('#peers')).to_be_visible()

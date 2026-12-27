@@ -44,6 +44,7 @@ function chooseVoice(info){
    destination=target
    selected=[];view=0;query.value='';sort.selectedIndex=0
    await reload()
+   reconnecting=null
    voiceStatus();status();scrollTo(0,0);dlg.close()
   }catch(e){destination=prior;voiceStatus();chooseVoice({...info,offline:true,reason:e.message})}
  }
@@ -99,6 +100,7 @@ async function playDiscord(a,n){
  const target=destination
  const send=()=>api('voice/play/'+a.id,{channel:target.id,volume:volume.value/100})
  try{await send()}catch(e){
+  if(n===serial&&e.unavailable&&reconnect(target))throw Error('Host reconnecting. Play again when ready.')
   if(n===serial&&!e.message.startsWith('Undeafen'))openVoice()
   throw e
  }

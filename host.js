@@ -173,7 +173,23 @@ function playback(bot,voice=V,db=new (require('node:sqlite').DatabaseSync)(':mem
  handle.idle=()=>active.size===0
  return handle
 }
+function watchService(idle,interval=10000){
+ if(!process.env.JB_HOST_DATA)return
+ const marker=require('path').join(process.env.JB_HOST_DATA,'update.ready')
+ // The Windows service holds the only reader of our stdout pipe. A blank
+ // line is ignored by every released launcher. If the service disappears,
+ // exit before Windows starts a replacement worker with the same identity.
+ const supervised=process.platform==='win32'&&process.env.JB_OPERATOR_KEY&&!process.stdout.isTTY
+ return setInterval(()=>{
+  if(supervised){
+   try{fs.writeSync(1,'\n')}catch{process.exit(0)}
+  }
+  if(idle()&&fs.existsSync(marker))process.exit(0)
+ },interval).unref()
+}
 async function main(){
+ let handler
+ watchService(()=>handler?.idle())
  const pair=DHT.keyPair(fs.readFileSync(process.env.JB_OPERATOR_KEY||'operator.key'))
  if(pair.publicKey.toString('hex')!==config.voiceKey)throw Error()
  const bot=new D.Client({intents:[D.GatewayIntentBits.Guilds,D.GatewayIntentBits.GuildVoiceStates]})
@@ -183,14 +199,10 @@ async function main(){
  await Promise.all([ready,bot.login(token)])
  if(bot.user.id!==config.clientId)throw Error()
  const db=new (require('node:sqlite').DatabaseSync)(require('path').join(process.env.JB_HOST_DATA||require('path').join(process.env.LOCALAPPDATA,'JohnBoardHost'),'devices.db'))
- const handler=playback(bot,V,db)
+ handler=playback(bot,V,db)
  await serve(new DHT(),pair,authorization(db),handler)
- if(process.env.JB_HOST_DATA){
-  const marker=require('path').join(process.env.JB_HOST_DATA,'update.ready')
-  setInterval(()=>{if(handler.idle()&&fs.existsSync(marker))process.exit(0)},10000).unref()
- }
  console.log('JohnBoard bot online')
 }
 if(require.main===module)main().catch(()=>{console.error('Unable to start. Check the JohnBoard bot token, matching host key, Discord access and network.');process.exit(1)})
-module.exports={authorization,playback}
+module.exports={authorization,playback,watchService}
 

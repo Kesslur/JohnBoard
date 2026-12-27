@@ -16,7 +16,10 @@ try:
         page.on('pageerror', lambda error: errors.append(str(error)))
         page.add_init_script('''window.messages = []
             window.chrome.webview = {
-              addEventListener(kind, handler) { window.notify = state=>handler({data:'update|'+state+'|1.4.0|1.4.1'}) },
+              addEventListener(kind, handler) {
+                window.notify = state=>handler({data:'update|'+state+'|1.4.0|1.4.1'})
+                window.frameState = state=>handler({data:'window|'+state})
+              },
               postMessage(msg) {
                 window.messages.push(msg)
                 if(msg==='updates:status')window.notify('idle')
@@ -24,8 +27,17 @@ try:
               }
             }''')
         page.goto(url)
-        page.click('#cancel')
         page.set_default_timeout(5000)
+        # The channel picker can finish loading before Windows reports its state.
+        expect(page.locator('dialog:modal')).to_be_visible()
+        page.evaluate("frameState('normal')")
+        expect(page.locator('html.desktop.prompt dialog[open]:not(:modal)')).to_be_visible()
+        assert page.evaluate("document.querySelector('main').inert")
+        page.evaluate("frameState('maximized')")
+        expect(page.locator('#maximize')).to_have_attribute('title', 'Restore down')
+        page.click('#cancel')
+        expect(page.locator('main[inert]')).to_have_count(0)
+        expect(page.locator('html.prompt')).to_have_count(0)
         expect(page.locator('#version')).to_contain_text('1.4.0')
         expect(page.locator('#hero canvas')).to_be_visible()
         expect(page.locator('#peers')).to_be_visible()

@@ -1,6 +1,7 @@
 const $=s=>document.querySelector(s),el=id=>$('#'+id),icon=n=>'<i data-lucide="'+n+'"></i>',esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;'),colors=['#e28aff','#88eadb','#b499ff','#70cbff','#68e3be','#ff85d9'],draw=()=>lucide.createIcons()
 const discord='<svg viewBox="0 0 24 20" fill="currentColor"><path fill-rule="evenodd" d="M4 2L9 0l1 2h4l1-2 5 2q4 6 4 14l-6 3-1.5-2.5 2.5-1.4Q12 18 5 15l2.5 1.5L6 19l-6-3Q0 8 4 2M6 10a2 2.4 0 1 0 4 0 2 2.4 0 1 0-4 0M14 10a2 2.4 0 1 0 4 0 2 2.4 0 1 0-4 0"/></svg>'
 let data,guest,view=0,selected=[],tags=[],current,ctx,source,previewing=false,timer,serial=0,notice,shown=[],limit=48,loading=false
+let refreshTimer,idleTimer,revision,reconnecting=null
 const dlg=$('dialog'),query=el('query'),volume=el('volume'),sort=el('sort'),grid=el('grid')
 const preferences=el('preferences')
 function showSettings(open){
@@ -66,7 +67,6 @@ async function reload(){
  const initials=Array.from(name).length<=3?name:name.trim().split(/\s+/u).slice(0,2).map(word=>Array.from(word)[0]).join('')
  el('initials').textContent=destination?initials.toUpperCase():''
  if(!destination)el('initials').innerHTML=icon(guild?'users':'library')
- el('add').disabled=!!d.offline
  el('add').innerHTML='<span class="symbol" aria-hidden="true">&#xE8E5;</span>'+(destination?'Upload sounds':'Add sounds')
 
  el('account').title=guest?'Link Discord':d.name
@@ -119,12 +119,27 @@ onscroll=()=>{
  document.documentElement.classList.toggle('pinned',scrollY>=(innerWidth<=650?80:92))
  if(limit<shown.length&&grid.getBoundingClientRect().bottom<innerHeight+300)more()
 }
+function waitingForHost(){
+ return !!destination&&reconnecting?.room===destination
+}
+function reconnect(room){
+ if(!room||room!==destination)return false
+ if(!waitingForHost()){
+  reconnecting={room,since:Date.now()}
+  status()
+ }
+ return Date.now()-reconnecting.since<60000
+}
 function status(){
  const a=data.items.find(x=>x.id===current)
- const label=a?(previewing?'Preview · ':'Discord · ')+a.name:destination?'Ready for Discord':'No channel'
+ const waiting=waitingForHost()
+ const label=a?(previewing?'Preview · ':'Discord · ')+a.name:waiting?'Reconnecting…':destination?'Ready for Discord':'No channel'
  const indicator=el('status')
  indicator.title=a||destination?label:'Choose a Discord channel'
- indicator.classList.toggle('ready',!!destination||!!a)
+ indicator.classList.toggle('ready',!waiting&&(!!destination||!!a))
+ indicator.classList.toggle('waiting',waiting)
+ el('add').disabled=!!data.offline||waiting
+ grid.classList.toggle('waiting',waiting)
  indicator.innerHTML='<i></i><b>'+esc(label)+'</b>'
  el('hero').classList.toggle('playing',!!a)
  document.querySelectorAll('article.playing,#a'+(current||'none')).forEach(node=>{
@@ -141,6 +156,7 @@ function stop(remote=true){
 }
 async function play(a,preview=false){
  if(current===a.id&&previewing===preview)return stop()
+ if(waitingForHost())return toast('Reconnecting. Try again when the channel is ready.')
  if(!preview&&!destination)return openVoice()
  if(preview&&current&&!previewing)return toast('Stop the Discord clip before previewing.')
  stop(false);const n=serial;current=a.id;previewing=preview;status()
@@ -175,7 +191,7 @@ try{savedVolume=localStorage.getItem('johnboard-volume')}catch{}
 if(savedVolume!==null&&/^([0-9]{1,2}|100)$/.test(savedVolume))volume.value=savedVolume
 volumeDisplay()
 volume.oninput=()=>{
- if(destination){clearTimeout(volumeDelay);volumeDelay=setTimeout(()=>api('voice/volume',{volume:volume.value/100}),80)}
+ if(destination&&!waitingForHost()){clearTimeout(volumeDelay);volumeDelay=setTimeout(()=>api('voice/volume',{volume:volume.value/100}),80)}
  volumeDisplay();draw()
  try{localStorage.setItem('johnboard-volume',volume.value)}catch{}
 }
@@ -246,7 +262,7 @@ el('filter').onclick=()=>{
 }
 const fields=(name,tags)=>'<label>Sound name<input id=name maxlength=60 value="'+esc(name)+'" placeholder="Use filename"></label><label>Tags, separated by commas<input maxlength=200 id=tags value="'+esc(tags)+'" placeholder="Gaming, Reactions"></label>'
 function edit(a){
- if(data.offline)return toast('Editing requires a connection.')
+ if(data.offline||waitingForHost())return toast('Editing requires a connection.')
  if(!a.editable)return toast('Only the uploader can edit this clip.')
  modal('Edit sound',fields(a.name,a.tags),'Save',async()=>{await api('update/'+a.id,{name:el('name').value,tags:el('tags').value});await reload()},'<button type=button id=remove class=danger>Delete</button>')
  if(!destination&&!guild&&data.boards.length){
@@ -380,7 +396,6 @@ if(loginResult){
  toast(loginResult==='cancelled'?'Discord sign-in cancelled.':loginResult==='expired'?'Link expired. Click Link Discord to retry.':'Discord could not connect. Please try again.')
 }
 reload().then(()=>{restoreVoice();status();if(guild&&sessionStorage.getItem('showInvite')){sessionStorage.removeItem('showInvite');el('peers').click()}})
-let refreshTimer,idleTimer,revision,reconnecting=null
 function scheduleRefresh(){
  clearTimeout(refreshTimer)
  if(document.hidden||(!destination&&!data?.boards.length))return
@@ -398,21 +413,22 @@ function scheduleRefresh(){
      updateArtwork(target,changes.artwork)
     }else next=await res.text()
     if(destination!==target)return
-    reconnecting=null
     if(next!==revision&&!document.hidden&&!dlg.open&&!current&&!loading){
      await reload()
+    }
+    if(target===destination&&waitingForHost()){
+     reconnecting=null
+     status()
     }
    }
   }
   catch(e){
    if(!target||target!==destination)return
-   // The Windows host briefly restarts to apply a signed update. Give it
-   // time to return, but don't retry a revoked channel or expired login.
-   if(e.unavailable&&reconnecting!==target){
-    reconnecting=target;toast('Reconnecting to the voice host…')
-   }else{
-    destination=null;voiceStatus();await reload();toast(e.message);openVoice()
-   }
+   // Give Windows time to restart the worker and reconnect to Discord.
+   // Only retry a temporary outage. Revoked access takes effect immediately.
+   if(e.unavailable&&reconnect(target))return
+   reconnecting=null
+   destination=null;voiceStatus();await reload();toast(e.message);openVoice()
   }
   finally{scheduleRefresh()}
  },destination||guild?5000:15000)

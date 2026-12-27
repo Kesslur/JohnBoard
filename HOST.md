@@ -38,12 +38,18 @@ Open JohnBoardHost.exe and click **Check for updates**. The installed service co
 
 Version 1.1 and newer also check automatically 30 seconds after service startup and every six hours. The server needs outbound HTTPS access to GitHub. A GitHub account is unnecessary.
 
+### If the service stops
+
+Open **JohnBoard Host** and look at the first status line. In the v1.5.1 setup window, choose **Start service** to reconnect using the existing installation. If Windows cannot start it, extract the latest host ZIP, leave the token blank and choose **Reinstall and start**. This reuses the installed token, key and shared library. An older setup window may display a previous Online timestamp beside Stopped. The Windows service state takes precedence.
+
+The v1.5.1 bot worker checks the existing service pipe every ten seconds. If Windows ends the service unexpectedly, the worker exits so a replacement can reconnect. This check works with older launchers. To see the new service controls, open the setup window from the latest host ZIP.
+
 ### Upgrading an older setup window
 
 The older **Install or update and start** button copies the files next to that launcher. It does not check GitHub. For the new manual button:
 
 1. Extract the [latest host ZIP](https://github.com/Kesslur/JohnBoard/releases/latest/download/JohnBoard-Host-Windows.zip) into a new folder on the host PC. Do not overwrite the private backup.
-2. Run the new JohnBoardHost.exe. If the window asks you to install this version, wait for an idle channel, leave the token blank and click **Install v1.5.0 and start**. This restarts the service and reuses the existing key, token and database.
+2. Run the new JohnBoardHost.exe. If the window asks you to install this version, wait for an idle channel, leave the token blank and click **Install v1.5.1 and start**. This restarts the service and reuses the existing key, token and database.
 3. When the status shows **Online**, use **Check for updates** for future releases. Keep this setup window's launcher folder. If the host already updated in the background, restarting its service once can load the new wrapper.
 
 Use **Allow LAN** only on a trusted network if the worker runtime path changed and local connections are blocked.

@@ -11,6 +11,15 @@
  function windowState(state){
   const maximized=state==='maximized'
   frame.classList.add('desktop')
+  // The first channel prompt can open before the Windows bridge replies.
+  // Convert that browser modal once so it doesn't block the title bar.
+  if(dlg.open&&!frame.classList.contains('prompt')){
+   const focused=document.activeElement
+   dlg.close()
+   desktopPrompt(true)
+   dlg.show()
+   if(dlg.contains(focused))focused.focus({preventScroll:true})
+  }
   frame.classList.toggle('maximized',maximized)
   document.getElementById('windowButtons').hidden=false
   zoom.textContent=maximized?'\uE923':'\uE922'

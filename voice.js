@@ -76,6 +76,7 @@ function install({app,db,q,get}){
     if(Array.isArray(reply.channels))return s.json({...info,reason:reply.reason,hostVersion:reply.hostVersion,channels:reply.channels})
    }
    if(!reply)return s.status(503).send(remote.reason())
+   if(reply.error==='offline')return s.status(503).send('The host is reconnecting to Discord.')
    if(reply.error)return s.status(409).send(({deafened:'Undeafen in Discord to play. Your microphone can stay muted.',busy:'Bot busy in another channel.',channel:'Check Discord voice for channel availability.',rate:'Please wait before trying again.'})[reply.error]||'Voice playback failed. Check bot permissions.')
    s.sendStatus(200)
   }catch(e){if(op==='connect')return s.json({...info,offline:true,reason:e.message==='Windows credential storage unavailable'?'Windows could not open the device credentials. Check your Windows profile.':'Voice setup failed on this PC. Restart JohnBoard and retry.'});s.status(503).send('Voice service unavailable.')}

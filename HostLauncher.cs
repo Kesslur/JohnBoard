@@ -138,14 +138,27 @@ class JohnBoardHost : ServiceBase {
   }
  }
  protected override void OnStart(string[] args){
+  // A reboot can load an already staged build before its old worker saw
+  // the marker. In that case the new worker must not exit a second time.
+  try{
+   if(File.Exists(Restart)&&Path.GetFileName(RunningFolder)==Updates.Current.ToString()
+      &&File.ReadAllText(Restart).Trim()==Updates.Current.ToString())File.Delete(Restart);
+  }catch(IOException){}catch(UnauthorizedAccessException){}
+  if(!File.Exists(Restart))UpdateNote("Automatic update checks are on.");
   File.WriteAllText(ManualReady,Updates.VersionText);
   new Thread(Loop){IsBackground=true}.Start();
   new Thread(WatchUpdates){IsBackground=true}.Start();
  }
  protected override void OnStop(){
   stopping.Set();
-  try{File.Delete(ManualReady);}catch(IOException){}
-  lock(gate){if(worker!=null&&!worker.HasExited)worker.Kill();}
+  lock(gate){
+   if(worker!=null&&!worker.HasExited){
+    try{worker.Kill();}catch(InvalidOperationException){}
+    // Reinstall can replace node.exe immediately after this method returns.
+    worker.WaitForExit(5000);
+   }
+  }
+  try{File.Delete(ManualReady);}catch(IOException){}catch(UnauthorizedAccessException){}
   Status("Stopped");
  }
  protected override void OnShutdown(){OnStop();}
@@ -252,11 +265,12 @@ class JohnBoardHost : ServiceBase {
   form.Controls.AddRange(new Control[]{title,status,check,update,line,label,token,install,lan,remove,message});
   var timer=new System.Windows.Forms.Timer{Interval=1500};
   DateTime requested=DateTime.MinValue;
+  bool canStart=false;
   Action refresh=delegate{
    try{
     bool installed=Exists();
     remove.Enabled=lan.Enabled=installed;
-    check.Enabled=false;
+    canStart=check.Enabled=false;
     check.Text="Check for updates";
     install.Text=installed?"Reinstall and start":"Install and start";
     if(!installed){
@@ -266,11 +280,14 @@ class JohnBoardHost : ServiceBase {
     }
     using(var service=new ServiceController(NameId)){
      var state=service.Status;
-     status.Text=state+"   "+(File.Exists(StatusFile)?File.ReadAllText(StatusFile):"");
      if(state!=ServiceControllerStatus.Running){
-      update.Text="Start the Windows service to check for updates.";
+      status.Text=state==ServiceControllerStatus.Stopped?"Service stopped":"Service status · "+state;
+      canStart=check.Enabled=state==ServiceControllerStatus.Stopped;
+      check.Text=check.Enabled?"Start service":"Please wait";
+      update.Text=check.Enabled?"Start the installed host to reconnect to Discord and check for updates.":"Waiting for Windows…";
       return;
      }
+     status.Text="Running   "+(File.Exists(StatusFile)?File.ReadAllText(StatusFile):"");
     }
     if(!File.Exists(ManualReady)){
      install.Text="Install v"+Updates.VersionText+" and start";
@@ -292,12 +309,17 @@ class JohnBoardHost : ServiceBase {
   check.Click+=delegate{
    try{
     using(var service=new ServiceController(NameId)){
+     if(canStart){
+      if(service.Status==ServiceControllerStatus.Stopped)service.Start();
+      refresh();
+      return;
+     }
      requested=DateTime.UtcNow;
      service.ExecuteCommand(CheckCommand);
     }
     check.Enabled=false;check.Text="Checking...";
     update.Text="Checking GitHub for updates...";
-   }catch{MessageBox.Show(form,"Could not contact the JohnBoard service. Check that it is running.","JohnBoard Host");}
+   }catch{MessageBox.Show(form,canStart?"Windows could not start the service. Leave the token blank and choose Reinstall and start to repair the installation.":"Could not contact the JohnBoard service. Check that it is running.","JohnBoard Host");}
   };
   timer.Tick+=delegate{refresh();};timer.Start();refresh();
   form.FormClosed+=delegate{timer.Dispose();};
@@ -326,8 +348,11 @@ class JohnBoardHost : ServiceBase {
   #if TEST
   if(args.Length>0&&args[0]=="--test-worker"){
    using(var p=StartWorker(Source,"fixture","worker-test.js")){
-    if(p.StandardOutput.ReadLine()!="ok")Environment.ExitCode=1;
-    p.WaitForExit();
+    try{
+     if(p.StandardOutput.ReadLine()!="ok"||p.StandardOutput.ReadLine()!="")Environment.ExitCode=1;
+     p.StandardOutput.Close();
+     if(!p.WaitForExit(7000)||p.ExitCode!=0)Environment.ExitCode=1;
+    }finally{if(!p.HasExited)p.Kill();}
    }
    return;
   }
