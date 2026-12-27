@@ -167,6 +167,59 @@ def check_filters(page):
     expect(page.locator('#hero h1')).to_have_text(room['server'])
 
 
+def check_voice_prompt(page):
+    # A signed-in user can be in a server with JohnBoard without being in voice.
+    connect = '**/api/voice/connect'
+    state = dict(id='1', channels=[])
+    page.route(connect, lambda route: route.fulfill(json=state))
+    page.goto(url)
+    expect(page.get_by_role('dialog', name='Join a voice channel in Discord')).to_be_visible()
+    expect(page.locator('#voiceWait')).to_contain_text('Avery')
+    expect(page.locator('#voiceGuide')).to_contain_text('automatically')
+    expect(page.locator('dialog .invite')).to_be_hidden()
+    page.locator('#voiceWait bdi').evaluate("label=>label.textContent='W'.repeat(32)")
+    for width, height in [(1320,830), (666,490), (360,640)]:
+        page.set_viewport_size(dict(width=width, height=height))
+        for selector in ['#dialogTitle','#cancel','#voiceWait','#refreshVoice','#voiceSetup summary']:
+            expect(page.locator(selector)).to_be_in_viewport(ratio=1)
+        assert page.evaluate("""() => {
+          const box=id=>el(id).getBoundingClientRect()
+          return dlg.scrollWidth===dlg.clientWidth && box('dialogTitle').right<=box('cancel').left &&
+            el('refreshVoice').scrollWidth<=el('refreshVoice').clientWidth &&
+            document.querySelector('#voiceWait bdi').getBoundingClientRect().right<box('refreshVoice').left &&
+            box('voiceWait').bottom<=box('voiceSetup').top
+        }"""), (width, height)
+    page.locator('#voiceSetup summary').focus()
+    page.keyboard.press('Enter')
+    expect(page.locator('dialog .invite')).to_be_visible()
+    with page.expect_response(connect):
+        page.click('#refreshVoice')
+    expect(page.locator('#refreshVoice')).to_be_enabled()
+    expect(page.locator('#voiceSetup[open] .invite')).to_be_visible()
+    # An actionable host error replaces the waiting prompt, including its invite.
+    state['reason']='JohnBoard needs Speak in this channel.'
+    page.evaluate("window.dispatchEvent(new Event('focus'))")
+    expect(page.locator('#body')).to_contain_text(state['reason'])
+    expect(page.locator('#voiceSetup,#voiceWait')).to_have_count(0)
+    state.update(relink=True, offline=True, reason='Sign in with Discord again to enable voice.')
+    page.click('#refreshVoice')
+    expect(page.locator('#refreshVoice')).to_have_text('Link Discord')
+    expect(page.locator('dialog .invite')).to_have_count(0)
+    page.keyboard.press('Escape')
+    expect(page.locator('dialog')).to_be_hidden()
+    state.clear()
+    state.update(id='1', channels=[])
+    page.set_viewport_size(dict(width=1320, height=830))
+    page.click('#voice')
+    expect(page.locator('#voiceWait')).to_be_visible()
+    page.unroute(connect)
+    # No focus change, invite or manual refresh. The next poll discovers the room.
+    expect(page.locator('[data-room]')).to_be_visible(timeout=7500)
+    expect(page.locator('#dialogTitle')).to_have_text('Your voice channel')
+    expect(page.locator('#voiceWait,#voiceSetup,dialog .invite')).to_have_count(0)
+    assert not plays
+
+
 server = subprocess.Popen([str(Path('node.exe').resolve()), 'server.js'], stdout=subprocess.PIPE,
                           env=dict(os.environ, BASE_URL=url, DB=':memory:', PORT='3921'))
 try:
@@ -185,7 +238,7 @@ try:
             if(msg==='window:status') this.receive({data:'window|normal'})
           }
         }'''.replace('VERSION',desktop_version))
-        page.goto(url)
+        check_voice_prompt(page)
         page.click('[data-room]')
         expect(page.locator('.topbar #version')).to_contain_text(desktop_version)
         expect(page.locator('#hero h1')).to_have_text(room['server'])

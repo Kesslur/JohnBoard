@@ -63,25 +63,57 @@ function voiceStatus(){
  el('voice').title=destination?'Playing to '+destination.name:'Play into your Discord voice channel'
  el('voice').querySelector('b').textContent=destination?(destination.channel||destination.name):'Discord voice'
 }
+// Current hosts send a sentence for this state. Keep permission and connection
+// errors separate so they never point someone back to the invite flow.
+const noVoiceChannel='Join a regular voice channel using your linked Discord account in a server with JohnBoard.'
+function waitingForVoice(id){
+ const url='https://discord.com/oauth2/authorize?client_id='+encodeURIComponent(id)+'&scope=bot&permissions=3146752'
+ return `<p id="voiceGuide">Open your server and click a channel with the <span role="img" aria-label="speaker">${icon('volume-2')}</span> icon.<br> Your channel will appear here automatically.</p>
+  <div id="voiceWait">
+   <span role="status">Waiting for <bdi>${esc(data.name||'you')}</bdi> to join…</span>
+   <button type="button" id="refreshVoice">${icon('refresh-cw')}Refresh</button>
+  </div>
+  <details id="voiceSetup">
+   <summary>${icon('chevron-right')}Is JohnBoard missing from your server?</summary>
+   <div>A server manager only needs to invite the bot once.
+    <a class="invite" target="_blank" rel="noopener" href="${url}">Invite JohnBoard ${icon('external-link')}</a>
+   </div>
+  </details>`
+}
 function chooseVoice(info){
- const url='https://discord.com/oauth2/authorize?client_id='+encodeURIComponent(info.id)+'&scope=bot&permissions=3146752'
- const ready=info.channels.length&&!info.offline
- const note=info.channels.some(c=>c.deafened)?'Undeafen to play. Browsing is available.':'The bot joins deafened on first play'
+ const ready=info.channels.length&&!info.offline&&!info.relink
+ const waiting=!info.channels.length&&!info.offline&&!info.relink&&(!info.reason||info.reason===noVoiceChannel)
  const rows=info.channels.map((c,i)=>{
   return '<button type=button data-room="'+i+'"><i class=roomIcon>'+icon('volume-2')+'</i><span><small>'+esc(c.server||'Discord')+'</small><strong>'+esc(c.channel||c.name)+'</strong></span><b>Open</b></button>'
  }).join('')
- const help=ready?'':'<p>'+esc(info.reason||'Join voice and unmute in Discord. Check that JohnBoard can view, connect and speak in the channel.')+'</p>'
- modal('Discord voice',help+'<div id=rooms>'+rows+'</div><div class=voiceTools><span>'+icon('shield-check')+note+'</span><a class=invite target=_blank rel=noopener href="'+url+'">Invite JohnBoard ↗</a><button type=button id=refreshVoice>'+(info.relink?'Link Discord':'Refresh')+'</button></div>')
+ let heading='Discord voice',help='',tools=''
+ if(waiting){
+  heading='Join a voice channel in Discord'
+  help=waitingForVoice(info.id)
+ }else if(ready){
+  heading=info.channels.length===1?'Your voice channel':'Choose a voice channel'
+  const note=info.channels.some(c=>c.deafened)?'Undeafen to play. Browsing is available.':'JohnBoard joins deafened when you play a sound.'
+  tools='<div class=voiceTools><span>'+icon('shield-check')+note+'</span></div>'
+ }else{
+  help='<p>'+esc(info.reason||'Couldn’t reach the voice host. Retrying automatically.')+'</p>'
+  tools='<div class=voiceTools><button type=button id=refreshVoice>'+(info.relink?'Link Discord':'Refresh')+'</button></div>'
+ }
+ modal(heading,help+'<div id=rooms>'+rows+'</div>'+tools)
+ if(waiting){
+  el('dialogTitle').insertAdjacentHTML('afterbegin','<span aria-hidden=true>'+discord+'</span>')
+  $('#voiceWait bdi').title=data.name||''
+ }
  el('cancel').innerHTML=icon('x')
  el('cancel').setAttribute('aria-label','Close')
- if(info.channels.length||info.relink||info.reason&&!info.reason.includes('server with JohnBoard'))$('dialog .invite').hidden=true
- if(info.channels.length&&!info.offline)el('refreshVoice').hidden=true
- if(info.relink){el('refreshVoice').classList.add('primary');el('cancel').title='Personal library'}
+ if(info.relink){
+  el('refreshVoice').classList.add('primary')
+  el('cancel').title='Personal library'
+  el('refreshVoice').onclick=()=>{dlg.close();sessionStorage.setItem('resumeVoice','1');return linkDiscord()}
+ }else if(!ready)el('refreshVoice').onclick=voicePoll?.refresh||openVoice
  if(destination){
   el('actions').insertAdjacentHTML('afterbegin','<button type=button id=personal>Personal library</button>')
   el('personal').onclick=personalLibrary
  }
- el('refreshVoice').onclick=info.relink?()=>{dlg.close();sessionStorage.setItem('resumeVoice','1');return linkDiscord()}:openVoice
  el('rooms').onclick=async e=>{
   const b=e.target.closest('[data-room]')
   if(!b)return
@@ -114,7 +146,18 @@ function openVoice(){
  voicePoll?.cancel()
  modal('Choose a voice channel','<p>Checking your Discord voice channel…</p>')
  let timer,busy=false,last='',anchor=el('body').firstElementChild
- const poll=voicePoll={cancel(){clearTimeout(timer);window.removeEventListener('focus',check);if(voicePoll===poll)voicePoll=null}}
+ const poll=voicePoll={
+  async refresh(){
+   const button=el('refreshVoice')
+   button.disabled=true
+   button.setAttribute('aria-busy','true')
+   try{await check()}finally{
+    button.disabled=false
+    button.removeAttribute('aria-busy')
+   }
+  },
+  cancel(){clearTimeout(timer);window.removeEventListener('focus',check);if(voicePoll===poll)voicePoll=null}
+ }
  function active(){return voicePoll===poll&&dlg.open&&anchor.isConnected}
  async function check(){
   if(!active())return poll.cancel()

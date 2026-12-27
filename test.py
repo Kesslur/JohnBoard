@@ -86,9 +86,19 @@ with sync_playwright() as pw:
    tab.goto('http://127.0.0.1:3916/callback?code=test&state='+state)
    tab.wait_for_selector('article')
   login(page)
-  page.route('**/api/voice/connect',lambda route:route.fulfill(json={'id':'1584252580127711346','channels':[],'offline':True}))
+  voice={'id':'1584252580127711346','channels':[],'offline':True}
+  page.route('**/api/voice/connect',lambda route:route.fulfill(json=voice))
   page.wait_for_selector('#refreshVoice')
   page.click('#refreshVoice')
+  page.wait_for_selector('dialog .voiceTools #refreshVoice')
+  assert page.locator('a.invite,#voiceWait').count()==0
+  voice.update(offline=False,reason='Join a regular voice channel using your linked Discord account in a server with JohnBoard.')
+  page.click('#refreshVoice')
+  page.wait_for_selector('#voiceWait')
+  assert page.locator('#dialogTitle').inner_text()=='Join a voice channel in Discord'
+  assert page.locator('#voiceWait bdi').inner_text()=='Example'
+  assert page.locator('a.invite').is_hidden()
+  page.click('#voiceSetup summary')
   page.wait_for_selector('a.invite')
   assert page.locator('#botSecret').count()==0
   assert 'client_id=1584252580127711346' in page.locator('a.invite').get_attribute('href')
@@ -96,6 +106,7 @@ with sync_playwright() as pw:
   page.route('**/api/voice/play/**',lambda route:route.fulfill(status=200,body='OK'))
   page.evaluate("window.dispatchEvent(new Event('focus'))")
   page.wait_for_selector('[data-room]')
+  assert page.locator('#voiceWait,#voiceSetup,a.invite').count()==0
   page.set_viewport_size(dict(width=1280,height=820))
   page.locator('dialog').screenshot(path='picker-check.png')
   joins=[]

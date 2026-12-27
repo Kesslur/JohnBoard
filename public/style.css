@@ -308,16 +308,58 @@ main:has(#add.dragging,#dropProgress:not([hidden]))~#toast{visibility:hidden}
 dialog:has(#rooms) h2{margin-right:34px}
 dialog:has(#rooms) #actions{margin:0}
 dialog:has(#rooms) #cancel{position:absolute;right:16px;top:15px;padding:7px;color:var(--muted);background:none}
+dialog:has(#rooms) #cancel:hover{color:var(--ink);background:var(--control)}
 dialog:has(#rooms) #personal{margin-top:12px}
-#rooms{display:grid;gap:8px}
+/* Make joining voice the instruction. Server setup stays out of the way
+   until someone explicitly asks how to add the bot. */
+dialog:has(#voiceWait){padding-bottom:15px}
+dialog:has(#voiceWait) h2{display:flex;align-items:center;gap:12px;font-size:20px;line-height:1.25;letter-spacing:-.3px;
+  text-wrap:balance;margin-bottom:15px}
+dialog:has(#voiceWait) h2 span{display:grid;place-items:center;width:38px;height:38px;flex:none;
+  background:var(--soft);color:#c6baff;border-radius:11px}
+dialog:has(#voiceWait) h2 svg{width:23px;height:20px}
+dialog:has(#voiceWait) #cancel{top:23px}
+#voiceGuide{line-height:1.55;margin:0 0 17px;color:#c8ccde}
+#voiceGuide svg{width:16px;height:16px;vertical-align:-3px;color:#dad7ed}
+#voiceWait bdi{font-weight:600;color:var(--ink);overflow:hidden;text-overflow:ellipsis}
+#voiceWait{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:7px 7px 7px 15px;
+  background:var(--inset);border:1px solid var(--rule);border-radius:10px;font-size:13px;color:#c8ccde}
+#voiceWait span{display:flex;gap:.25em;min-width:0;position:relative;padding-left:18px;white-space:nowrap}
+#voiceWait span::before{content:"";position:absolute;top:.7em;left:0;transform:translateY(-50%);
+  width:7px;height:7px;border-radius:50%;background:var(--mint);box-shadow:0 0 0 4px #60dfc119}
+#body #voiceWait button{flex:none;margin:0;gap:6px;padding:6px 9px;font-size:13px;background:transparent;color:var(--accent)}
+#body #voiceWait button:hover{background:var(--subtle);color:#d1c8ff}
+#voiceWait svg,#voiceSetup svg{width:14px;height:14px}
+#voiceSetup{margin-top:10px;color:var(--muted);font-size:12px}
+#voiceSetup summary,#voiceSetup .invite{display:flex;align-items:center;gap:5px;min-height:29px;width:fit-content;
+  border-radius:5px;cursor:pointer}
+#voiceSetup summary{list-style:none;margin-left:-3px}
+#voiceSetup summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+#voiceSetup summary:hover,#voiceSetup[open] summary{color:var(--ink)}
+#voiceSetup[open] summary svg{transform:rotate(90deg)}
+#voiceSetup div{margin:2px 0 0 16px}
+#voiceSetup .invite{font-weight:600;text-decoration:none}
+#voiceSetup .invite:hover{text-decoration:underline}
+#voiceSetup .invite svg{width:12px;height:12px}
+@media(prefers-reduced-motion:no-preference){
+ #refreshVoice[aria-busy] svg{animation:spin .9s linear infinite}
+}
+@media(max-width:420px){
+ dialog:has(#voiceWait){padding:18px 16px 12px}
+ dialog:has(#voiceWait) h2{font-size:18px;gap:9px}
+ dialog:has(#voiceWait) #cancel{top:20px;right:10px}
+ #voiceGuide br{display:none}
+ #voiceWait{padding-left:12px;gap:4px}
+}
+#rooms{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
 #body #rooms button{display:flex;width:100%;margin:0;padding:13px;gap:12px;background:var(--subtle);border:1px solid #414359;border-radius:12px;text-align:left}
 #rooms button:hover{border-color:var(--accent)}
 #rooms .roomIcon{display:grid;place-items:center;width:38px;height:38px;border-radius:9px;background:var(--soft);color:var(--accent)}
 #rooms span{display:grid;flex:1;min-width:0;gap:3px}
 #rooms strong{font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600}
 #rooms button b{background:var(--gradient);color:#1d1433;border-radius:8px;padding:8px 14px}
-.voiceTools,.voiceTools span{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
-.voiceTools{margin-top:15px;font-size:12px;color:var(--muted)}
+.voiceTools,.voiceTools span{display:flex;align-items:center;gap:7px}
+.voiceTools{margin-top:15px;justify-content:flex-end;font-size:12px;color:var(--muted)}
 .voiceTools span{margin-right:auto}
 .voiceTools svg{width:16px;height:16px;color:var(--mint)}
 

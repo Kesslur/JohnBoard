@@ -10,8 +10,8 @@ See [Windows host setup](HOST.md) for the separate automatic background service.
 
 ## Play in Discord voice
 
-1. Update the bot host and desktop to v1.7.0 or newer for Pause and Resume in Discord. A server manager invites JohnBoard once with View Channel, Connect and Speak.
-2. Link Discord and join a normal server voice channel in Discord. Choose your server and channel in JohnBoard. You can keep your mic muted. Undeafen to play. The bot joins deafened when you play the first sound.
+1. Link Discord and join a regular voice channel on your server using the linked account. JohnBoard detects the channel automatically. Select **Open** to see the server’s sounds.
+2. If the server needs the bot, a server manager can expand **Is JohnBoard missing from your server?** and invite it once with View Channel, Connect and Speak. You can keep your mic muted. Undeafen to play. The bot joins deafened when you play the first sound. Pause and Resume in Discord require desktop and host v1.7.0 or newer.
 3. Upload sounds to share them with JohnBoard users in that server. The host stores up to 1,000 clips per server. All eligible voice channels in a server share one library. Only uploaders can edit or remove their clips. Stars and recent plays stay on your device. Headphones preview privately.
 4. Close the picker for your private library and existing peer boards. Personal clips stay private. Upload files while a server is selected to share them.
 
