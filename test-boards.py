@@ -11,7 +11,10 @@ with sync_playwright() as pw:
    a.on('pageerror',lambda e:print(e))
    a.goto(url)
    a.click('#cancel')
-   a.evaluate("async()=>{await api('add?name=Example',new Int16Array(48000));await reload()}")
+   a.evaluate("""async()=>{
+     window.testClip=Int16Array.from({length:48000},(_,i)=>i%120?0:4500)
+     await api('add?name=Example',testClip);await reload()
+   }""")
    a.click('#peers')
    return a
   a=page()
@@ -26,6 +29,10 @@ with sync_playwright() as pw:
   a.click('#share')
   a.select_option('#board',label='Friends')
   a.wait_for_selector('article')
+  assert a.evaluate("""async()=>{
+    try{await api('add?name=Another',Int16Array.from({length:48000},(_,i)=>i%120?0:4500))}
+    catch(e){return e.duplicate?.name}
+  }""")=='Example'
   c=page()
   c.click('#join')
   c.fill('#entry',code)
@@ -33,6 +40,10 @@ with sync_playwright() as pw:
   c.wait_for_selector('#empty')
   c.wait_for_selector('article')
   assert c.locator('article').count()==1
+  assert c.evaluate("""async()=>{
+    try{await api('add?name=Rename',Int16Array.from({length:48000},(_,i)=>i%120?0:4500))}
+    catch(e){return e.duplicate?.id===data.items[0].id}
+  }""")
   assert a.locator('#output').count()==0
   a.click('.preview')
   a.wait_for_selector('.playing')

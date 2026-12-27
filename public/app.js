@@ -26,6 +26,13 @@ async function api(path,obj,method='POST',signal){
  const r=await fetch('/api/'+path,obj===undefined?{}:{method,signal,headers:{'X-Library':data.owner,'Content-Type':raw?'application/octet-stream':'application/json'},body:raw?obj:JSON.stringify(obj)})
  if(guild&&r.status===403&&path.startsWith('list?')){sessionStorage.removeItem('serverBoard');location.reload();throw Error('Board unavailable')}
  if(r.status===401){location.reload();throw Error('Session expired. Please link Discord again.')}
+ if(r.status===409&&r.headers.get('content-type')?.includes('application/json')){
+  const conflict=await r.json()
+  if(conflict.error==='duplicate'&&conflict.match){
+   throw Object.assign(Error('Already in this library as “'+conflict.match.name+'”.'),{duplicate:conflict.match})
+  }
+  throw Error('The library changed. Try again.')
+ }
  if(!r.ok)throw Error(await r.text())
  return r
 }
@@ -203,8 +210,9 @@ function modal(name,html,label,fn,extra=''){
  el('cancel').onclick=()=>dlg.close()
  el('form').onsubmit=async e=>{
  e.preventDefault();if(!fn)return
- const btn=el('submit');btn.disabled=true
- try{await fn();dlg.close()}finally{btn.disabled=false}
+ const btn=el('submit');if(btn.disabled)return
+ btn.disabled=true
+ try{await fn();if(btn.isConnected)dlg.close()}finally{btn.disabled=false}
  }
  dlg.showModal()
 }
@@ -225,28 +233,72 @@ function edit(a){
  el('name').required=true
  el('remove').onclick=()=>modal('Delete sound?',esc(a.name)+' will be permanently removed.','Delete',async()=>{if(current===a.id)await stop();await api('remove/'+a.id,{},'DELETE');await reload()})
 }
-el('add').onclick=()=>{
- modal(destination?'Upload to '+destination.server:guild?'Add to '+el('board').selectedOptions[0].textContent:'Add sounds','<label>Audio files · up to 30 seconds and 15 MB each<input required id=files type=file accept="audio/*" multiple></label>'+fields('',selected.join(', '))+'<div id=progress></div>','Import',async()=>{
- const files=[...el('files').files],failed=[]
- if(files.length+data.items.length>1000)throw Error('Too many files for your remaining slots.')
- const tags=el('tags').value,name=el('name').value.trim()
- ctx??=new AudioContext()
- for(const [i,file] of files.entries()){
- if(!dlg.open)break
- el('progress').textContent='Importing '+(i+1)+' of '+files.length
- try{
- if(file.size>15000000)throw Error('Maximum file size is 15 MB.')
- const buf=await ctx.decodeAudioData(await file.arrayBuffer())
- if(buf.duration>30)throw Error('Maximum clip length is 30 seconds.')
- const off=new OfflineAudioContext(1,Math.round(buf.duration*24000),24000),s=off.createBufferSource()
- s.buffer=buf;s.connect(off.destination);s.start()
- const pcm=Int16Array.from((await off.startRendering()).getChannelData(0),x=>32767*Math.max(-1,Math.min(1,x)))
- await api('add?'+new URLSearchParams({name:name||file.name.replace(/\.[^.]+$/,''),tags}),pcm)
- }catch(error){failed.push(error.message)}
+function importReport(added,skipped){
+ const duplicates=skipped.filter(s=>s.match).length,failed=skipped.length-duplicates
+ const counts=[added+' added']
+ if(duplicates)counts.push(duplicates+' duplicate'+(duplicates===1?'':'s')+' skipped')
+ if(failed)counts.push(failed+' failed')
+ const rows=skipped.map(({file,match,reason},i)=>{
+  const detail=match?'Already saved as “'+match.name+'”':reason
+  return '<li class="'+(match?'duplicate':'invalid')+'">'+icon(match?'copy':'circle-alert')+
+   '<div><strong>'+esc(file)+'</strong><span>'+esc(detail)+'</span></div>'+
+   (match?'<button type=button data-show="'+i+'">Show</button>':'')+'</li>'
+ }).join('')
+ modal(added?'Import complete':duplicates&&!failed?'Already in this library':'No sounds added',
+  '<div class=importCounts role=status>'+counts.join(' · ')+'</div><ul id=importReport>'+rows+'</ul>')
+ el('cancel').textContent='Done'
+ el('cancel').focus()
+ el('importReport').onclick=e=>{
+  const button=e.target.closest('[data-show]')
+  if(!button)return
+  const match=skipped[button.dataset.show].match
+  const original=data.items.find(a=>a.id===match.id)
+  if(!original){el('error').textContent='This sound is no longer available.';return}
+  dlg.close();view=0;selected=[];sort.selectedIndex=0;query.value=original.name;render()
+  const index=shown.indexOf(original)
+  while(index>=limit)more()
+  const row=el('a'+original.id)
+  row?.scrollIntoView({block:'center'})
+  row?.querySelector('.preview').focus({preventScroll:true})
  }
- view=0;selected=[];query.value='';sort.selectedIndex=0;await reload();render()
- if(failed.length)toast('Could not import '+failed.length+' file(s). '+(failed[0]||'Check format, length and size.'))
- })
+ draw()
+}
+async function importFiles(){
+ const files=[...el('files').files],skipped=[],progress=el('progress')
+ const tags=el('tags').value,name=files.length===1?el('name').value.trim():''
+ const active=()=>dlg.open&&progress.isConnected
+ // Keep imports reproducible across PCs with different playback sample rates.
+ const decoder=new OfflineAudioContext(1,1,48000)
+ let added=0
+ for(const input of el('body').querySelectorAll('input'))input.disabled=true
+ el('cancel').textContent='Cancel'
+ for(const [i,file] of files.entries()){
+  if(!active())break
+  progress.textContent='Checking '+(i+1)+' of '+files.length+' · '+file.name
+  try{
+   if(file.size>15000000)throw Error('Maximum file size is 15 MB.')
+   const buf=await decoder.decodeAudioData(await file.arrayBuffer())
+   if(buf.duration>30)throw Error('Maximum clip length is 30 seconds.')
+   const off=new OfflineAudioContext(1,Math.round(buf.duration*24000),24000),s=off.createBufferSource()
+   s.buffer=buf;s.connect(off.destination);s.start()
+   const pcm=Int16Array.from((await off.startRendering()).getChannelData(0),x=>32767*Math.max(-1,Math.min(1,x)))
+   if(!active())break
+   await api('add?'+new URLSearchParams({name:name||file.name.replace(/\.[^.]+$/,''),tags}),pcm)
+   added++
+  }catch(error){
+   skipped.push({file:file.name,match:error.duplicate,reason:error.name==='EncodingError'?'Could not read this audio file.':error.message})
+  }
+ }
+ if(added&&active()){view=0;selected=[];query.value='';sort.selectedIndex=0}
+ await reload()
+ if(!active())return
+ if(skipped.length)importReport(added,skipped)
+ else if(added>1)toast(added+' sounds added.')
+}
+el('add').onclick=()=>{
+ modal(destination?'Upload to '+destination.server:guild?'Add to '+el('board').selectedOptions[0].textContent:'Add sounds',
+  '<label>Audio files · up to 30 seconds and 15 MB each<input required id=files type=file accept="audio/*" multiple></label>'+
+  fields('',selected.join(', '))+'<div id=progress role=status>Matching audio is skipped, even if you rename the file.</div>','Import',importFiles)
  el('files').onchange=()=>el('name').disabled=el('files').files.length>1
 }
 async function linkDiscord(){

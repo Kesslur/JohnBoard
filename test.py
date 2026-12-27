@@ -19,6 +19,7 @@ with sync_playwright() as pw:
   page.wait_for_selector('.playing')
   page.click('#stop')
   page.click('[data-fav]')
+  page.wait_for_selector('[data-fav][aria-pressed=true]')
   page.click('[data-view="1"]')
   assert page.locator('article').count()==1
   page.click('#filter')
@@ -47,7 +48,14 @@ with sync_playwright() as pw:
   page.click('#remove')
   page.click('#submit')
   page.wait_for_selector('#empty')
-  page.evaluate("""async()=>{for(let i=0;i<999;i++)await api('add?name=clip'+i,new Int16Array(100));await reload()}""")
+  page.evaluate("""async()=>{for(let i=0;i<998;i++)await api('add?name=clip'+i,new Int16Array(100).fill(i+1));await reload()}""")
+  assert page.evaluate('data.items.length')==999
+  page.click('#add')
+  page.set_input_files('#files',[dict(name=name,mimeType='audio/wav',buffer=buf.getvalue()) for name in ('Last.wav','Renamed.wav')])
+  page.click('#submit')
+  page.wait_for_selector('#importReport .duplicate')
+  assert page.locator('.importCounts').inner_text()=='1 added · 1 duplicate skipped'
+  page.click('#cancel')
   page.fill('#query','clip981')
   page.wait_for_selector('article:has-text("clip981")')
   assert page.evaluate('data.items.length')==1000

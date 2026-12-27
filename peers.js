@@ -1,22 +1,13 @@
 // Invite holders form a mesh. Only signed board records travel, never Discord credentials.
 const Swarm=require('hyperswarm')
 const crypto=require('node:crypto')
-const {hash,encode,decode}=require('./storage')
+const {hash,encode,decode,waveform,DuplicateSound}=require('./storage')
 const express=require('express')
 const b64=b=>Buffer.from(b).toString('base64url')
 const un=s=>Buffer.from(s,'base64url')
 const hex=s=>typeof s==='string'&&/^[0-9a-f]{64}$/.test(s)
 const topic=secret=>crypto.createHmac('sha256',secret).update('JohnBoard/topic/1').digest()
 const rev=(d)=>[d.id,d.rev]
-function waveform(pcm){
- const a=Array(48).fill(0)
- for(let i=0;i<pcm.length;i+=2){
-  const j=Math.floor(i*48/pcm.length)
-  a[j]=Math.max(a[j],Math.abs(pcm.readInt16LE(i)))
- }
- const max=Math.max(1,...a)
- return JSON.stringify(a.map(x=>Math.round(x*100/max)))
-}
 function invite(name){
  return 'JB1.'+b64(crypto.randomBytes(32))+'.'+b64(name)
 }
@@ -72,7 +63,7 @@ class Board{
     .run(this.row.room,d.id,d.rev,JSON.stringify({id:d.id,pub:d.pub,salt:d.salt,rev:d.rev,sig:d.sig,name:d.name,tags:d.tags,digest:d.digest,deleted:d.deleted}),bytes,d.digest,d.deleted,wave,duration)
   for(const link of this.links)if(link!==from)link.send({have:[rev(d)]})
  }
- edit(id,name,tags,pcm,deleted=0){
+ edit(id,name,tags,pcm,deleted=0,packets=null){
   const old=id?this.lookup(id):null
   if(id&&(!old||old.deleted))throw Error('Unknown clip')
   const d=old?JSON.parse(old.meta):{pub:this.pub,salt:crypto.randomBytes(32).toString('hex'),rev:0}
@@ -80,10 +71,11 @@ class Board{
   d.id=hash(this.id+d.pub+d.salt);d.rev++;d.deleted=deleted
   d.name=String(name||d.name||'Clip').trim().slice(0,60)||'Clip'
   d.tags=String(tags??d.tags??'').slice(0,200)
-  const bytes=pcm?encode(pcm):null
+  const bytes=packets||(pcm?encode(pcm):null)
   if(bytes){
    d.digest=hash(bytes)
-   if(this.q('select 1 from jb_clips where room=? and digest=? and deleted=0').get(this.row.room,d.digest))throw Error('Already on this board')
+   const match=this.q('select meta from jb_clips where room=? and digest=? and deleted=0 limit 1').get(this.row.room,d.digest)
+   if(match)throw new DuplicateSound(JSON.parse(match.meta))
   }
   d.sig=b64(crypto.sign(null,this.payload(d),this.key))
   this.save(d,bytes)
@@ -158,7 +150,8 @@ class Board{
 }
 
 const schema=`create table if not exists jb_rooms(room text primary key, owner text,id text,code text,name text,signer blob,unique(owner,id));
-create table if not exists jb_clips(room text,id text,rev integer,meta text,bytes blob,digest text,deleted integer,wave text,duration real,fav integer default 0,recent integer default 0,primary key(room,id));`
+create table if not exists jb_clips(room text,id text,rev integer,meta text,bytes blob,digest text,deleted integer,wave text,duration real,fav integer default 0,recent integer default 0,primary key(room,id));
+create index if not exists board_audio_lookup on jb_clips(room,digest) where deleted=0;`
 function install({app,db,q,library,voice}){
  db.exec(schema)
  const active=new Map()
@@ -196,7 +189,8 @@ function install({app,db,q,library,voice}){
   const row=find(r.uid,r.body.board)
   const a=q('select a.name,a.tags,a.pcm,b.packets from sounds a left join audio b on a.digest=b.hash where owner=? and id=?').get(r.uid,r.params.id)
   if(!a||!row)return s.sendStatus(404)
-  open(row).edit(null,a.name,a.tags,a.pcm?Buffer.from(a.pcm):decode(a.packets))
+  // Preserve the exact audio when copying so direct imports match shared copies.
+  open(row).edit(null,a.name,a.tags,a.pcm?Buffer.from(a.pcm):null,0,a.packets?Buffer.from(a.packets):null)
   s.sendStatus(201)
  })
  const router=express.Router()
@@ -206,7 +200,7 @@ function install({app,db,q,library,voice}){
   const row=find(r.uid,r.query.guild)
   if(!row)return s.sendStatus(403)
   r.p=open(row);r.room=row.room
-  router(r,s,()=>s.sendStatus(404))
+  router(r,s,err=>err?next(err):s.sendStatus(404))
  })
  router.use('/voice',voice.router)
  router.use(express.json())

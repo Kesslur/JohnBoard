@@ -20,6 +20,10 @@ Reopen JohnBoardHost.exe to check status, replace the bot token or remove the se
 
 The host checks verified device sessions and Discord voice membership. Version 1.3 stores shared server uploads in the service state database devices.db. Back up that database with the service stopped. Uploads pause below 5 GB of free space. Initial limits are 64 control connections and 12 active voice servers. One channel per server at a time.
 
+## Duplicate uploads
+
+Host v1.4.1 checks audio across all channels of the same Discord server. Updated clients send the size and fingerprint of the compressed clip first. The host also checks the actual bytes before saving, including when two people upload at once or an older client skips the first check. No existing records are removed. The same clip can be added to a different server or uploaded again after its last copy is deleted.
+
 ## Building
 
 Use build-host.ps1 on Windows x64 with the bundled Node runtime beside it. For the paired host run python host-pack.py with the original private ZIP present. It preserves the key, verifies it against discord.json, and creates both the private and keyless host ZIPs. Never commit or upload the private ZIP.

@@ -174,13 +174,8 @@ function resumeBoards(){
 }
 function insert(owner,a,pcm,author=owner){
  if(!pcm.length||pcm.length%2||pcm.length>1440000)throw Error('Invalid length')
- let wave=[]
- for(let i=0;i<48;i++){
- let peak=0
- for(let j=2*Math.floor(i*pcm.length/96);j<2*Math.floor((i+1)*pcm.length/96);j+=2)peak=Math.max(peak,Math.abs(pcm.readInt16LE(j)))
- wave.push(peak)}
- const max=Math.max(1,...wave)
- library.store(pcm,digest=>q('insert into sounds(owner,id,name,tags,icon,color,duration,wave,digest,author) values(?,?,?,?,?,?,?,?,?,?)').run(owner,id(),a.name,a.tags,a.icon,a.color,pcm.length/48000,JSON.stringify(wave.map(v=>Math.round(100*v/max))),digest,author))
+ library.add(owner,pcm,digest=>q('insert into sounds(owner,id,name,tags,icon,color,duration,wave,digest,author) values(?,?,?,?,?,?,?,?,?,?)')
+  .run(owner,id(),a.name,a.tags,a.icon,a.color,pcm.length/48000,storage.waveform(pcm),digest,author))
 }
 app.get('/api/list',(r,s)=>{
  const items=q(`select a.id,name,tags,icon,color,duration,wave,
@@ -202,8 +197,6 @@ app.get('/api/audio/:id',(r,s)=>{
 app.use(express.json())
 app.post('/api/add',express.raw({limit:1440000}),(r,s)=>{
  if(!Buffer.isBuffer(r.body)||!r.body.length||r.body.length%2)return s.sendStatus(400)
- if(!library.space().ok)return s.status(507).send('Storage reserve reached. Uploads paused.')
- if(q('select count(*) n from sounds where owner=?').get(r.board).n>=1000)return s.status(409).send('Library full')
  insert(r.board,{name:String(r.query.name||'Clip').slice(0,60),tags:String(r.query.tags||'').slice(0,200),icon:'music',color:Math.floor(Math.random()*6)},r.body,r.uid)
  s.sendStatus(201)
 })
@@ -227,7 +220,12 @@ app.delete('/api/remove/:id',(r,s)=>{
  q('delete from sounds where owner=? and id=?').run(r.board,r.params.id)
  s.sendStatus(200)
 })
-app.use((err,r,s,next)=>s.status(400).send(['Board full','Already on this board','Audio unavailable','Board history full'].includes(err.message)?err.message:'Request failed. Check the file or connection.'))
+app.use((err,r,s,next)=>{
+ if(err instanceof storage.DuplicateSound)return s.status(409).json({error:'duplicate',match:err.match})
+ if(err.message==='Library full')return s.status(409).send(err.message)
+ if(err.message==='Storage reserve reached. Uploads paused.')return s.status(507).send(err.message)
+ s.status(400).send(['Board full','Audio unavailable','Board history full'].includes(err.message)?err.message:'Request failed. Check the file or connection.')
+})
 if(desktop){
  const parent=process.ppid
  setInterval(()=>{

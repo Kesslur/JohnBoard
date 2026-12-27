@@ -1,6 +1,7 @@
 // Encrypted HyperDHT connections pinned to the operator public key.
 const DHT=require('hyperdht')
 const limit=830000
+const requestsPerSecond=16
 function read(sock,onMessage){
  let buffer=Buffer.alloc(0)
  sock.on('error',()=>{})
@@ -25,13 +26,31 @@ function write(sock,m){
 }
 function client(key,pair,node=new DHT()){
  const pending=new Map()
+ const sent=[]
+ let generation=0,queued=0
  let sock,seq=0,idle,problem,lan
  function close(){
+  generation++;sent.length=0
   clearTimeout(idle)
   sock?.destroy();sock=null
   for(const item of pending.values())item.done(null)
  }
- function request(msg){
+ async function request(msg){
+  // A batch can now issue both a duplicate check and an upload per clip.
+  // Stay within the host limit and leave room for playback controls.
+  if(pending.size+queued>=10)throw Error('Too many requests')
+  const allowance=requestsPerSecond-(['checkUpload','upload','catalog','preview'].includes(msg.op)?4:1)
+  const started=generation
+  queued++
+  try{
+   while(true){
+    const now=performance.now()
+    while(sent.length&&now-sent[0]>=1100)sent.shift()
+    if(sent.length<allowance){sent.push(now);break}
+    await new Promise(resolve=>setTimeout(resolve,Math.ceil(1100+sent[0]-now)))
+    if(generation!==started)return null
+   }
+  }finally{queued--}
   clearTimeout(idle)
   idle=setTimeout(close,180000).unref()
   if(!sock){
@@ -44,7 +63,6 @@ function client(key,pair,node=new DHT()){
    s.on('close',()=>{if(sock===s)close()})
    read(s,m=>{if(sock===s)pending.get(m.seq)?.done(m)})
   }
-  if(pending.size>=10)throw Error('Too many requests')
   return new Promise(resolve=>{
    const n=++seq
    const timer=setTimeout(close,['play','join'].includes(msg.op)?35000:15000)
@@ -72,7 +90,7 @@ async function serve(node,pair,authenticate,handle){
   read(sock,m=>{
    if(!Number.isSafeInteger(m?.seq)||busy>6)throw Error()
    if(Date.now()>until){count=0;until=Date.now()+1000}
-   if(++count>16)throw Error()
+   if(++count>requestsPerSecond)throw Error()
    busy++
    async function dispatch(){
     const result=await authenticate(sock.remotePublicKey.toString('hex'),m)

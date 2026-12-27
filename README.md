@@ -17,6 +17,14 @@ See [Windows host setup](HOST.md) for the separate automatic background service.
 
 The bot joins deafened on first play. One channel per server at a time. The private host must be online. Voice mode sends your Discord user ID and chosen clip over an encrypted peer connection to the bot host. It can see your network address. During sign-in the pinned host verifies a signed Discord ID token bound to this device. API access and refresh tokens stay on your PC. Sign out to remove the local voice credential.
 
+## Duplicate checks
+
+JohnBoard skips audio that already matches a sound in the selected library, including other people's uploads to the same Discord server. The original sound keeps its name, tags, uploader and favorites. Different sounds can share a filename. The same sound can also be added to separate servers.
+
+Import a batch normally. New sounds use the remaining slots. The report lists duplicates and unreadable files separately. Select **Show** to find a matching sound without playing it. Edited or re-encoded audio can count as a different sound.
+
+The desktop checks private boards against their synced copies. For Discord servers, host v1.4.1 checks uploads again when saving, including uploads from older desktops. Existing records are preserved.
+
 ## Playback and server artwork
 
 The top card shows your current library. The player stays visible as you scroll. Select the channel button to switch servers or **Personal library** to go back to your own sounds. Use Stop or Esc to stop playback. The volume slider and Mute control the sound sent to Discord. This device remembers the volume.

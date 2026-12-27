@@ -9,7 +9,7 @@ function protect(value,seal){
  })
 }
 const {clientId,voiceKey}=require('./discord.json')
-const {encode}=require('./storage')
+const {encode,decode,hash,waveform,DuplicateSound}=require('./storage')
 const {client}=require('./wire')
 function install({app,db,q,get}){
  db.exec('create table if not exists voice_sessions(session text primary key,secret blob); delete from voice_sessions where session not in (select key from sessions)')
@@ -85,13 +85,15 @@ function install({app,db,q,get}){
  app.use('/api',(r,s,next)=>{
   if(!r.query.room)return next()
   if(!r.uid||r.uid.startsWith('guest-')||!/^\d{1,20}$/.test(r.query.room))return s.sendStatus(403)
-  shared(r,s,()=>s.sendStatus(404))
+  shared(r,s,err=>err?next(err):s.sendStatus(404))
  })
  shared.use(express.raw({limit:1440000}),express.json())
  shared.use(async(r,s,next)=>{
   const remote=await open(r.key)
   r.call=async(op,fields={})=>{
    const result=await remote?.request({uid:r.uid,channel:r.query.room,op,...fields})
+   if(result?.error==='duplicate'&&result.match)throw new DuplicateSound(result.match)
+   if(op==='checkUpload'&&result?.error==='unsupported')return {legacy:true}
    if(!result||result.error||result.relink||result.pair){
     const reason=result?.relink?'Link Discord again.':({channel:'Check Discord voice for channel availability.',denied:'Only the uploader can change this sound.',full:'Server library full.',disk:'Host storage is low.',missing:'Sound removed.'})[result?.error]||'Cannot reach the server library.'
     throw Object.assign(Error(reason),{shared:true})
@@ -100,7 +102,7 @@ function install({app,db,q,get}){
   }
   next()
  })
- shared.get('/list',async(r,s)=>{
+ async function catalog(r){
   const items=[]
   let version
   do{
@@ -110,15 +112,31 @@ function install({app,db,q,get}){
    items.push(...page.items)
    if(page.items.length<100)break
   }while(items.length<1000)
+  return {items,version}
+ }
+ shared.get('/list',async(r,s)=>{
+  const {items,version}=await catalog(r)
   const prefs=q('select fav,recent from prefs where person=? and clip=?')
   for(const a of items)Object.assign(a,{icon:'music'},prefs.get(r.uid,a.id))
   s.json({owner:r.uid,board:r.query.room,boards:[],name:r.user.name,auth:true,items,version})
  })
  shared.get('/changes',async(r,s)=>s.send((await r.call('catalog',{version:r.query.version})).version))
- shared.get('/audio/:id',async(r,s)=>s.send(require('./storage').decode(Buffer.from((await r.call('preview',{id:r.params.id})).audio,'base64'))))
+ shared.get('/audio/:id',async(r,s)=>s.send(decode(Buffer.from((await r.call('preview',{id:r.params.id})).audio,'base64'))))
  shared.post('/add',async(r,s)=>{
   if(!Buffer.isBuffer(r.body)||!r.body.length||r.body.length%2)return s.sendStatus(400)
-  await r.call('upload',{name:r.query.name,tags:r.query.tags,audio:encode(r.body).toString('base64')})
+  const packets=encode(r.body)
+  const check=await r.call('checkUpload',{size:packets.length,digest:hash(packets)})
+  if(check.legacy){
+   // During a rolling update an older host only supports catalog/preview.
+   // Duration and peaks narrow the search, but only identical audio is skipped.
+   const wave=waveform(decode(packets)),duration=r.body.length/48000
+   for(const item of (await catalog(r)).items){
+    if(item.duration!==duration||item.wave!==wave)continue
+    const {audio}=await r.call('preview',{id:item.id})
+    if(packets.equals(Buffer.from(audio,'base64')))throw new DuplicateSound(item)
+   }
+  }
+  await r.call('upload',{name:r.query.name,tags:r.query.tags,audio:packets.toString('base64')})
   s.sendStatus(201)
  })
  shared.post('/update/:id',async(r,s)=>{
@@ -128,7 +146,7 @@ function install({app,db,q,get}){
   s.sendStatus(200)
  })
  shared.delete('/remove/:id',async(r,s)=>{await r.call('remove',{id:r.params.id});s.sendStatus(200)})
- shared.use((e,r,s,next)=>s.status(409).send(e.shared?e.message:'Server library unavailable.'))
+ shared.use((e,r,s,next)=>e instanceof DuplicateSound?next(e):s.status(409).send(e.shared?e.message:'Server library unavailable.'))
  return {router,close,save,forget}
 }
 module.exports={install,protect}

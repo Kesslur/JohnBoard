@@ -160,6 +160,19 @@ dialog button{background:var(--control)}
 #body button{margin:3px}
 #body [data-index]{max-width:100%;overflow:hidden;text-overflow:ellipsis;display:inline-block}
 #actions{display:flex;justify-content:flex-end;margin-top:18px;gap:7px}
+#progress{color:var(--muted);font-size:13px}
+.importCounts{color:var(--muted);font-size:13px;margin-top:-8px}
+#importReport{list-style:none;padding:0;margin:15px 0 0;max-height:min(320px,45vh);overflow:auto;
+  background:var(--inset);border:1px solid var(--edge);border-radius:10px}
+#importReport li{display:flex;align-items:center;gap:11px;padding:12px}
+#importReport li+li{border-top:1px solid var(--rule)}
+#importReport li div{flex:1;min-width:0}
+#importReport li strong{font-weight:600}
+#importReport li span{display:block;margin-top:2px;color:var(--muted);font-size:13px}
+#importReport .duplicate svg{color:var(--accent)}
+#importReport .invalid svg{color:#ff9bb8}
+#body #importReport button{margin:0;color:var(--accent);font-size:13px}
+article:focus-within{background:#27263b}
 .danger{color:#ff9bb8;margin-right:auto}
 #invite{font-family:Consolas,monospace;color:#cbb5ff}
 #toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:#373447;

@@ -1,10 +1,10 @@
 {
   "name": "johnboard",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "description": "",
   "main": "server.js",
   "scripts": {
-    "test": "python test.py",
+    "test": "node test-duplicates.cjs && python test-import.py && python test.py",
     "start": "node --env-file-if-exists=.env server.js"
   },
   "keywords": [],
