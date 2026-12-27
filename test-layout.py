@@ -32,6 +32,8 @@ art = {}
 changes = []
 restart = []
 plays = []
+call = dict(connected=False)
+leaves = []
 
 
 def intercept(route):
@@ -40,16 +42,23 @@ def intercept(route):
     if route.request.url.startswith(url + '/'):
         if path == '/api/list':
             return route.fulfill(json=dict(owner='1', board=room['id'] if uri.query else '1', boards=[],
-                                           name='Avery', items=items, version='1'))
+                                           name='Avery', items=items, version='1', call=call if uri.query else None))
         if path == '/api/voice/connect':
             return route.fulfill(json=dict(id='1', channels=[room]))
         if path == '/api/changes':
             changes.append(uri.query)
             if restart:
                 return route.fulfill(status=restart.pop(), body='Host unavailable')
-            return route.fulfill(json=dict(version='1', artwork=art.get('latest')))
+            return route.fulfill(json=dict(version='1', artwork=art.get('latest'), call=call))
         if path.startswith('/api/voice/play/'):
             plays.append(path)
+            call.update(connected=True, leaveId='test-call')
+            return route.fulfill(json=dict(call=call))
+        if path == '/api/voice/leave':
+            leaves.append(route.request.post_data_json)
+            call.clear()
+            call.update(connected=False)
+            return route.fulfill(json=dict(left=True, call=call))
         if path.startswith('/api/'):
             return route.fulfill(body='1')
         return route.continue_()
@@ -66,7 +75,9 @@ def check_layout(page, scrolled=False):
     # Action buttons must remain reachable when the long list scrolls.
     layout = page.evaluate("""scrolled => {
       const box = selector => document.querySelector(selector).getBoundingClientRect()
-      const controls = ['#status','#stop','#mute','#volume','#voice'].map(box)
+      const hasLeave = !document.getElementById('leaveVoice').hidden
+      const selectors = ['#status','#stop','#mute','#volume','#voice',...(hasLeave?['#leaveVoice']:[])]
+      const controls = selectors.map(box)
       const problems = []
       function separate(selectors) {
         const rects = selectors.map(box)
@@ -79,10 +90,10 @@ def check_layout(page, scrolled=False):
           })
         })
       }
-      separate(['#status','#stop','#mute','#volume','#voice'])
+      separate(selectors)
       if (controls.some(r=>r.top<0 || r.bottom>innerHeight))
         problems.push('Player is offscreen')
-      for (const id of ['stop','mute','volume','voice','settings','maximize']) {
+      for (const id of ['stop','mute','volume','voice','settings','maximize',...(hasLeave?['leaveVoice']:[])]) {
         const button=document.getElementById(id), p=button.getBoundingClientRect()
         if(!button.contains(document.elementFromPoint(p.x+p.width/2,p.y+p.height/2)))problems.push('Covered button '+id)
       }
@@ -180,12 +191,62 @@ try:
         expect(page.locator('#volume')).to_have_value('0')
         page.click('#mute')
         expect(page.locator('#volume')).to_have_value('69')
+        leave = page.locator('#leaveVoice')
+        expect(leave).to_be_hidden()
         with page.expect_request('**/api/voice/play/**'):
             page.locator('.play').first.click()
         expect(page.locator('#status')).to_contain_text('Sparkle')
+        expect(leave).to_be_visible()
+        expect(leave.locator('svg')).to_be_visible()
         with page.expect_request('**/api/voice/stop*'):
             page.click('#stop')
+        expect(page.locator('#status')).to_have_text('In voice')
+        assert not leaves
+        for width, height in [(1320, 830), (780, 540), (666, 490), (570, 600), (390, 844)]:
+            page.set_viewport_size(dict(width=width, height=height))
+            page.evaluate('scrollTo(0,0)')
+            check_layout(page)
+            if width in (1320, 666, 390):
+                page.screenshot(path=f'layout-call-{width}.png')
+            page.evaluate('scrollTo(0,900)')
+            check_layout(page, scrolled=True)
+        page.set_viewport_size(dict(width=1100, height=720))
+        page.fill('#query','Sparkle')
+        # A hidden or reopened window must recover ownership from the host.
+        page.evaluate('destination.call=undefined;status();scheduleRefresh(0)')
+        expect(leave).to_be_visible()
+        # A refused request must not claim success or discard the board.
+        page.route('**/api/voice/leave*',lambda route: route.fulfill(status=409,body='Call changed.'),times=1)
+        leave.click()
+        expect(page.locator('#toast')).to_have_text('Call changed.')
+        expect(leave).to_be_enabled()
+        expect(page.locator('#status')).to_have_text('In voice')
+        leave.click()
+        expect(leave).to_be_hidden()
         expect(page.locator('#status')).to_contain_text('Ready')
+        expect(page.locator('#query')).to_have_value('Sparkle')
+        assert len(plays)==1 and leaves==[dict(channel='88',leaveId='test-call')]
+        page.fill('#query','')
+        # Other members can play but cannot force a disconnect.
+        call.update(connected=True)
+        page.evaluate('scheduleRefresh(0)')
+        expect(page.locator('#status')).to_have_text('In voice')
+        expect(leave).to_be_hidden()
+        call.update(connected=False)
+        page.evaluate('scheduleRefresh(0)')
+        expect(page.locator('#status')).to_have_text('Ready for Discord')
+        # Ignore catalog data from before Leave, even on the same channel.
+        page.evaluate("updateCall(destination,{connected:true,leaveId:'old'},callEpoch-1)")
+        expect(leave).to_be_hidden()
+        # Losing the call must clear an active clip before the local timer ends.
+        page.locator('.play').first.click()
+        expect(leave).to_be_visible()
+        page.wait_for_function('!pendingPlay')
+        call.clear()
+        call.update(connected=False)
+        page.evaluate('scheduleRefresh(0)')
+        expect(leave).to_be_hidden(timeout=2000)
+        expect(page.locator('article.playing')).to_have_count(0)
         for guild, image in [('56', 'f' * 32), ('57', None), ('58', 'https://invalid.example/a')]:
             room.update(guild=guild, id=guild, server='Studio ' + guild, icon=image, banner=image)
             page.click('#voice')

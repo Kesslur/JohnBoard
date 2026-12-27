@@ -52,9 +52,13 @@ function install({app,db,q,get}){
   if(!r.uid||r.uid.startsWith('guest-'))return s.status(403).send('Link Discord first.')
   const op=r.path.split('/')[1]
   const info={id:clientId,name:'JohnBoard',channels:[]}
-  if(['leave','volume','stop'].includes(op)&&!connection)return s.sendStatus(200)
+  if(['volume','stop'].includes(op)&&!connection)return s.sendStatus(200)
   try{
-   const msg={op,uid:r.uid,channel:r.body?.channel,volume:r.body?.volume}
+   const msg={op,uid:r.uid,channel:r.body?.channel??r.query.room,volume:r.body?.volume}
+   if(op==='leave'){
+    if(!r.query.room||msg.channel!==r.query.room||typeof r.body?.leaveId!=='string'||!r.body.leaveId)return s.status(400).send('Choose the current voice channel first.')
+    msg.leaveId=r.body.leaveId
+   }
    if(op==='play'&&r.query.room)msg.clip=r.params.id
    else if(op==='play'){
     const row=r.p?r.p.lookup(r.params.id):get(r)
@@ -69,7 +73,6 @@ function install({app,db,q,get}){
     return op==='connect'?s.json({...info,reason,relink:!!reply.relink,offline:true}):s.status(409).send(reason)
    }
    if(op==='join'&&reply&&!reply.error&&!reply.joined)return s.status(409).send('Update the bot host to JohnBoard 1.3 or later.')
-   if(op==='leave'){close();return s.sendStatus(200)}
    if(op==='stop'||op==='volume')return s.sendStatus(200)
    if(op==='connect'){
     if(!reply||reply.error==='offline')return s.json({...info,offline:true,reason:reply?'The voice host is connected but Discord is not ready. Try again shortly.':remote.reason()})
@@ -77,7 +80,14 @@ function install({app,db,q,get}){
    }
    if(!reply)return s.status(503).send(remote.reason())
    if(reply.error==='offline')return s.status(503).send('The host is reconnecting to Discord.')
+   if(op==='leave'){
+    if(reply.error==='notOwner')return s.status(403).send('Only the person who brought JohnBoard into voice can disconnect it.')
+    if(reply.error==='callChanged')return s.status(409).send('JohnBoard rejoined. Check the current call and try again.')
+    if(!reply.error&&typeof reply.left!=='boolean')return s.status(409).send('Update JohnBoard Host to enable Leave.')
+    if(!reply.error)return s.json({left:reply.left,call:reply.call})
+   }
    if(reply.error)return s.status(409).send(({deafened:'Undeafen in Discord to play. Your microphone can stay muted.',busy:'Bot busy in another channel.',channel:'Check Discord voice for channel availability.',rate:'Please wait before trying again.'})[reply.error]||'Voice playback failed. Check bot permissions.')
+   if(op==='play'&&reply.call)return s.json({call:reply.call})
    s.sendStatus(200)
   }catch(e){if(op==='connect')return s.json({...info,offline:true,reason:e.message==='Windows credential storage unavailable'?'Windows could not open the device credentials. Check your Windows profile.':'Voice setup failed on this PC. Restart JohnBoard and retry.'});s.status(503).send('Voice service unavailable.')}
  })
@@ -105,27 +115,27 @@ function install({app,db,q,get}){
  })
  async function catalog(r){
   const items=[]
-  let version,artwork
+  let version,artwork,call
   do{
    const page=await r.call('catalog',{offset:items.length,artwork:items.length===0})
    if(!page.items||version&&version!==page.version)throw Object.assign(Error('Library changed. Refresh to retry.'),{shared:true})
-   if(!items.length)artwork=page.artwork
+   if(!items.length){artwork=page.artwork;call=page.call}
    version=page.version
    items.push(...page.items)
    if(page.items.length<100)break
   }while(items.length<1000)
-  return {items,version,artwork}
+  return {items,version,artwork,call}
  }
  shared.get('/list',async(r,s)=>{
-  const {items,version,artwork}=await catalog(r)
+  const {items,version,artwork,call}=await catalog(r)
   const prefs=q('select fav,recent from prefs where person=? and clip=?')
   for(const a of items)Object.assign(a,{icon:'music'},prefs.get(r.uid,a.id))
-  s.json({owner:r.uid,board:r.query.room,boards:[],name:r.user.name,auth:true,items,version,artwork})
+  s.json({owner:r.uid,board:r.query.room,boards:[],name:r.user.name,auth:true,items,version,artwork,call})
  })
  shared.get('/changes',async(r,s)=>{
   const details=r.query.art==='1'
-  const {version,artwork}=await r.call('catalog',{version:r.query.version,artwork:details})
-  if(details)return s.json({version,artwork})
+  const {version,artwork,call}=await r.call('catalog',{version:r.query.version,artwork:details})
+  if(details)return s.json({version,artwork,call})
   s.send(version)
  })
  shared.get('/audio/:id',async(r,s)=>s.send(decode(Buffer.from((await r.call('preview',{id:r.params.id})).audio,'base64'))))

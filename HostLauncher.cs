@@ -39,7 +39,7 @@ class JohnBoardHost : ServiceBase {
  void UpdateOnce(){
   checking=true;
   try{
-   if(File.Exists(Restart)){UpdateNote("Update ready. Waiting for idle voice channels.");return;}
+   if(File.Exists(Restart)){UpdateNote("Update ready. Waiting for JohnBoard to leave voice.");return;}
    UpdateNote("Checking GitHub for updates...");
    var folder=WorkerFolder();
    var version=System.Reflection.AssemblyName.GetAssemblyName(Path.Combine(folder,"JohnBoardHost.exe")).Version;
@@ -47,7 +47,7 @@ class JohnBoardHost : ServiceBase {
     phase=="downloading"?"Downloading host update...":"Verifying host update..."));
    if(stopping.WaitOne(0))return;
    if(next==null){UpdateNote("Up to date. Host v"+version.ToString(3));return;}
-   UpdateNote("Update ready. Waiting for idle voice channels.");
+   UpdateNote("Update ready. Waiting for JohnBoard to leave voice.");
    File.WriteAllText(Restart,Path.GetFileName(next));
   }catch(Updates.RateLimited){UpdateNote("GitHub request limit reached. Try later.");}
    catch(Updates.Unavailable){UpdateNote("Release unavailable. Will retry automatically.");}
@@ -112,7 +112,7 @@ class JohnBoardHost : ServiceBase {
      if(line.StartsWith("JohnBoard bot online")){
       var version=System.Reflection.AssemblyName.GetAssemblyName(Path.Combine(folder,"JohnBoardHost.exe")).Version.ToString(3);
       try{
-       if(!File.Exists(Restart)&&File.Exists(UpdateStatus)&&File.ReadAllText(UpdateStatus).Contains("Waiting for idle"))UpdateNote("Update applied. Host v"+version);
+       if(!File.Exists(Restart)&&File.Exists(UpdateStatus)&&File.ReadAllText(UpdateStatus).Contains("Update ready."))UpdateNote("Update applied. Host v"+version);
       }catch(IOException){}
       Status("Online  v"+version);delay=10;online=true;failures=0;
      }
@@ -260,7 +260,7 @@ class JohnBoardHost : ServiceBase {
   var install=new Button{Left=23,Top=218,Width=196,Height=38,Text="Install and start"};
   var lan=new Button{Left=229,Top=218,Width=110,Height=38,Text="Allow LAN"};
   var remove=new Button{Left=349,Top=218,Width=158,Height=38,Text="Remove service"};
-  var message=new Label{Left=23,Top=271,Width=484,Height=52,Text="The service runs at Windows startup. Verified updates apply automatically when voice is idle."};
+  var message=new Label{Left=23,Top=271,Width=484,Height=52,Text="The service runs at Windows startup. Verified updates apply after JohnBoard leaves all voice channels."};
   lan.Click+=delegate{try{AllowLan();}catch(Exception ex){MessageBox.Show(ex.Message,"JohnBoard Host");}};
   form.Controls.AddRange(new Control[]{title,status,check,update,line,label,token,install,lan,remove,message});
   var timer=new System.Windows.Forms.Timer{Interval=1500};

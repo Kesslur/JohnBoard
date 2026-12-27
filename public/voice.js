@@ -1,4 +1,51 @@
-let destination=null,volumeDelay
+let destination=null,volumeDelay,leaving=null,callEpoch=0,pendingPlay=0
+// A catalog request that started before Play or Leave must not overwrite
+// the newer reply. The call may also change without any edits to the board.
+function updateCall(room,call,epoch){
+ if(!room||room!==destination||leaving||epoch!==callEpoch||typeof call?.connected!=='boolean')return
+ if(room.call?.connected===call.connected&&room.call?.leaveId===call.leaveId)return
+ const disconnected=room.call?.connected&&!call.connected
+ room.call=call
+ if(disconnected&&current&&!previewing&&!pendingPlay)stop(false)
+ else if(data)status()
+}
+function showLeave(){
+ const button=el('leaveVoice')
+ const busy=!!leaving
+ button.hidden=!(destination?.call?.connected&&destination.call.leaveId)
+ button.disabled=busy||waitingForHost()
+ button.setAttribute('aria-busy',String(busy))
+ button.querySelector('b').textContent=busy?'Leaving…':'Leave'
+ button.title='Disconnect JohnBoard from '+(destination?.channel||'voice')+'. You stay in the call.'
+ el('voice').disabled=busy
+}
+async function leaveVoice(){
+ const target=destination,leaveId=target?.call?.leaveId
+ if(!leaveId||leaving||waitingForHost())return
+ leaving=target
+ ++callEpoch
+ clearTimeout(volumeDelay)
+ status()
+ try{
+  const reply=await (await api('voice/leave',{channel:target.id,leaveId})).json()
+  if(target!==destination)return
+  if(typeof reply.left!=='boolean')throw Error('Could not confirm that JohnBoard left voice.')
+  target.call={connected:false}
+  if(current&&!previewing)stop(false)
+  toast(reply.left?'JohnBoard left voice. Play a sound to bring it back.':'JohnBoard already left voice.')
+ }catch(e){
+  if(target===destination){
+   if(e.unavailable)reconnect(target)
+   toast(e.message)
+  }
+ }finally{
+  leaving=null
+  ++callEpoch
+  status()
+  scheduleRefresh(0)
+ }
+}
+document.getElementById('leaveVoice').onclick=leaveVoice
 function personalLibrary(){
  sessionStorage.setItem('personalOnce','1')
  sessionStorage.removeItem('serverBoard')
@@ -98,12 +145,24 @@ function restoreVoice(){
 }
 async function playDiscord(a,n){
  const target=destination
- const send=()=>api('voice/play/'+a.id,{channel:target.id,volume:volume.value/100})
- try{await send()}catch(e){
+ const epoch=pendingPlay=++callEpoch
+ try{
+  const response=await api('voice/play/'+a.id,{channel:target.id,volume:volume.value/100})
+  if(response.headers.get('content-type')?.includes('application/json')){
+   const {call}=await response.json()
+   if(epoch===callEpoch){
+    callEpoch++
+    updateCall(target,call,callEpoch)
+   }
+  }else if(!target.call&&!target.notified&&destination===target){
+   target.notified=true
+   toast('Update JohnBoard Host to v1.6 for the Leave button and no idle timeout.')
+  }
+ }catch(e){
   if(n===serial&&e.unavailable&&reconnect(target))throw Error('Host reconnecting. Play again when ready.')
-  if(n===serial&&!e.message.startsWith('Undeafen'))openVoice()
+  if(n===serial&&!leaving&&!e.message.startsWith('Undeafen'))openVoice()
   throw e
- }
+ }finally{if(pendingPlay===epoch)pendingPlay=0}
  if(n===serial)timer=setTimeout(()=>stop(false),a.duration*1000+150)
 }
 

@@ -142,6 +142,10 @@ h1{font-size:23px;line-height:1.35;font-weight:600;margin-top:1px}
 #volumeValue{color:#d5d6e7;text-align:right;font-size:13px;font-variant-numeric:tabular-nums}
 #voice{flex:1;height:42px;font-size:15px;gap:10px;margin-left:6px}
 #voice svg:last-child{width:15px}
+#leaveVoice{flex:none;height:42px;min-width:102px;margin-left:-8px;color:#ffb0bc;
+  background:#382335;border:1px solid #704054;gap:8px}
+#leaveVoice:enabled:hover{background:#5d293e;border-color:#a25169;color:#ffe5ea}
+#leaveVoice:focus-visible{outline-color:#ffabba}
 
 /* Library filters */
 #filters,#grid{background:var(--surface);border:1px solid var(--edge);border-radius:14px}
@@ -248,6 +252,7 @@ dialog:has(#rooms) #personal{margin-top:12px}
  #nav svg,#search kbd{display:none}
  #player{gap:12px}
  #voice{margin-left:1px}
+ #leaveVoice{margin-left:-4px;min-width:90px}
  .control:first-child{width:120px}
  .wave{width:116px}
  #peers,#board{max-width:125px}
@@ -275,6 +280,7 @@ dialog:has(#rooms) #personal{margin-top:12px}
  .control:nth-child(2){width:125px}
  #level{gap:6px;padding:0 8px}
  #voice{font-size:13px;gap:4px;padding:4px 7px}
+ #leaveVoice{min-width:76px;margin:0;font-size:13px;padding:4px 8px;gap:6px}
  #filters{padding:0 10px}
  .filterLine{gap:8px;padding:9px 0}
  .filterLine:first-child{flex-direction:column;align-items:stretch}
@@ -293,7 +299,9 @@ dialog:has(#rooms) #personal{margin-top:12px}
  #settings{width:29px}
  .desktop #preferences{right:3vw}
  #transport{height:38px}
- #level,#mute,#voice{height:36px}
+ #level,#mute,#voice,#leaveVoice{height:36px}
+ #leaveVoice{min-width:37px}
+ #leaveVoice b{display:none}
  .control:first-child{width:37px}
  .control:nth-child(2){width:110px}
 }

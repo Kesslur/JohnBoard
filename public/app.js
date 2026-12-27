@@ -44,11 +44,12 @@ async function reload(){
  if(loading)return
  loading=true
  try{
- const target=destination
+ const target=destination,epoch=callEpoch
  const d=await (await api('list')).json()
  if(target!==destination)return
  if(data?.owner&&d.owner!==data.owner)return location.reload()
  if(target&&d.artwork)updateArtwork(target,d.artwork)
+ updateCall(target,d.call,epoch)
  if(JSON.stringify(data)===JSON.stringify(d))return
  data=d;scheduleRefresh();guest=d.owner.startsWith('guest-')
  const picker=el('board')
@@ -133,11 +134,12 @@ function reconnect(room){
 function status(){
  const a=data.items.find(x=>x.id===current)
  const waiting=waitingForHost()
- const label=a?(previewing?'Preview · ':'Discord · ')+a.name:waiting?'Reconnecting…':destination?'Ready for Discord':'No channel'
+ const label=leaving?'Leaving voice…':a?(previewing?'Preview · ':'Discord · ')+a.name:waiting?'Reconnecting…':destination?.call?.connected?'In voice':destination?'Ready for Discord':'No channel'
  const indicator=el('status')
  indicator.title=a||destination?label:'Choose a Discord channel'
  indicator.classList.toggle('ready',!waiting&&(!!destination||!!a))
  indicator.classList.toggle('waiting',waiting)
+ showLeave()
  el('add').disabled=!!data.offline||waiting
  grid.classList.toggle('waiting',waiting)
  indicator.innerHTML='<i></i><b>'+esc(label)+'</b>'
@@ -155,6 +157,7 @@ function stop(remote=true){
  if(botStop)return api('voice/stop',{})
 }
 async function play(a,preview=false){
+ if(leaving)return toast('Wait for JohnBoard to leave voice.')
  if(current===a.id&&previewing===preview)return stop()
  if(waitingForHost())return toast('Reconnecting. Try again when the channel is ready.')
  if(!preview&&!destination)return openVoice()
@@ -396,13 +399,13 @@ if(loginResult){
  toast(loginResult==='cancelled'?'Discord sign-in cancelled.':loginResult==='expired'?'Link expired. Click Link Discord to retry.':'Discord could not connect. Please try again.')
 }
 reload().then(()=>{restoreVoice();status();if(guild&&sessionStorage.getItem('showInvite')){sessionStorage.removeItem('showInvite');el('peers').click()}})
-function scheduleRefresh(){
+function scheduleRefresh(delay){
  clearTimeout(refreshTimer)
  if(document.hidden||(!destination&&!data?.boards.length))return
  refreshTimer=setTimeout(async()=>{
-  const target=destination
+  const target=destination,epoch=callEpoch
   try{
-   if(!document.hidden&&!dlg.open&&!current&&!loading){
+   if(!document.hidden&&!dlg.open&&(!current||target)&&!pendingPlay&&!loading&&!leaving){
     const res=await api(target?'changes?art=1&version='+encodeURIComponent(revision):'changes')
     if(destination!==target)return
     let next
@@ -411,6 +414,7 @@ function scheduleRefresh(){
      if(destination!==target)return
      next=changes.version
      updateArtwork(target,changes.artwork)
+     updateCall(target,changes.call,epoch)
     }else next=await res.text()
     if(destination!==target)return
     if(next!==revision&&!document.hidden&&!dlg.open&&!current&&!loading){
@@ -431,7 +435,7 @@ function scheduleRefresh(){
    destination=null;voiceStatus();await reload();toast(e.message);openVoice()
   }
   finally{scheduleRefresh()}
- },destination||guild?5000:15000)
+ },delay??(destination||guild?5000:15000))
 }
 function idleCheck(){
  clearTimeout(idleTimer)
@@ -444,6 +448,6 @@ function idleCheck(){
  },1500)
 }
 document.addEventListener('visibilitychange',()=>{
- scheduleRefresh();idleCheck()
+ scheduleRefresh(destination?0:undefined);idleCheck()
  if(!document.hidden&&!dlg.open&&!current&&data?.boards.length)reload()
 })

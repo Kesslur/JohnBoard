@@ -3,7 +3,12 @@ const {generateKeyPair,SignJWT}=require('jose')
 const keys=generateKeyPair('RS256'),identity=require('./identity'),verify=identity.verify
 identity.verify=async(...args)=>verify(...args,(await keys).publicKey)
 const library=require('./storage').serverLibrary(new (require('node:sqlite').DatabaseSync)(':memory:'))
+let simulatedVoice
 require('./wire').client=()=>({close(){},async request(m){
+ if(m.channel==='90'){
+  simulatedVoice??=require('./test-call.cjs')(m.uid)
+  return simulatedVoice.handle(m.uid,m,this)
+ }
  if(m.op==='connect')return {channels:[]}
  if(m.op==='join')return {joined:true}
  if(m.op==='checkUpload'&&m.channel==='89')return {error:'unsupported'}

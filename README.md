@@ -10,12 +10,16 @@ See [Windows host setup](HOST.md) for the separate automatic background service.
 
 ## Play in Discord voice
 
-1. Install version 1.3 or newer on the bot host and desktop. A server manager invites JohnBoard once with View Channel, Connect and Speak.
-2. Link Discord and join a normal server voice channel in Discord. Choose your server and channel in JohnBoard. You can keep your mic muted. Undeafen to play. The bot joins deafened on first play and leaves after 90 seconds without playback. Playing a clip reconnects it.
+1. Update the bot host and desktop to v1.6.0 or newer for the Leave button and persistent voice connections. A server manager invites JohnBoard once with View Channel, Connect and Speak.
+2. Link Discord and join a normal server voice channel in Discord. Choose your server and channel in JohnBoard. You can keep your mic muted. Undeafen to play. The bot joins deafened when you play the first sound.
 3. Upload sounds to share them with JohnBoard users in that server. The host stores up to 1,000 clips per server. All eligible voice channels in a server share one library. Only uploaders can edit or remove their clips. Stars and recent plays stay on your device. Headphones preview privately.
 4. Close the picker for your private library and existing peer boards. Personal clips stay private. Upload files while a server is selected to share them.
 
-The bot joins deafened on first play. One channel per server at a time. The private host must be online. Voice mode sends your Discord user ID and chosen clip over an encrypted peer connection to the bot host. It can see your network address. During sign-in the pinned host verifies a signed Discord ID token bound to this device. API access and refresh tokens stay on your PC. Sign out to remove the local voice credential.
+**In voice** means JohnBoard is in your channel. There is no idle timeout. Whoever brought the bot in can click **Leave** beside the channel picker. This disconnects only JohnBoard and keeps the library open. **Stop** or Esc ends the current clip and leaves the bot connected. The next Play brings it back if needed.
+
+JohnBoard leaves automatically when that first caller disconnects from Discord voice or switches channels. Friends can play sounds without taking over the call. Minimizing or closing the desktop app does not disconnect the bot.
+
+One channel per server at a time. The private host must be online. Voice mode sends your Discord user ID and chosen clip over an encrypted peer connection to the bot host. It can see your network address. During sign-in the pinned host verifies a signed Discord ID token bound to this device. API access and refresh tokens stay on your PC. Sign out to remove the local voice credential.
 
 ## Duplicate checks
 
@@ -67,12 +71,12 @@ At sign-in, a valid profile with joined boards resumes peer sync. The desktop vi
 The desktop and host check GitHub 30 seconds after launch and every six hours. No GitHub login or token is needed. If GitHub is offline or the signature is invalid, the current version stays installed.
 
 * **Desktop** — Select **Settings → Check for updates** or use the tray menu. The desktop fetches [JohnBoard-Desktop releases](https://github.com/Kesslur/JohnBoard-Desktop/releases/latest). After verification, restart now or fully quit from the tray and reopen later. The window close button only hides the app.
-* **Host** — Select **Check for updates** at the top of the host setup window. The Windows service fetches [JohnBoard releases](https://github.com/Kesslur/JohnBoard/releases/latest). The bot switches versions when voice is idle. The service wrapper picks up the verified version on the next service start.
+* **Host** — Select **Check for updates** at the top of the host setup window. The Windows service fetches [JohnBoard releases](https://github.com/Kesslur/JohnBoard/releases/latest). It switches versions once JohnBoard has left every voice channel. The service wrapper picks up the verified version on the next service start.
 
 For older host installations, see the [one-time setup for manual checks](HOST.md#service-updates). Keep the launcher folder. The automatic updater stores versions separately and leaves libraries and credentials in place.
 
 ### Publishing a release
 
 1. Increase the three-part version in package.json, package-lock.json and the assembly attributes in Updates.cs. Keep release-public.xml unchanged.
-2. Build both apps with build.ps1 and build-host.ps1. Run python test-window.py for the isolated Windows frame test, python test-layout.py for the library and artwork, and node test-voice.cjs for the bot. Run python host-pack.py followed by python pack.py and sign-release.ps1 on the signing PC. The non-exportable signing key belongs to the Windows account that created it. Losing the key requires a manual upgrade to establish a new signing key.
+2. Build both apps with build.ps1 and build-host.ps1. Run python test-window.py for the isolated Windows frame test, python test-layout.py for the library and artwork, node test-call.cjs for the voice connection lifecycle and node test-voice.cjs for the bot. Run python host-pack.py followed by python pack.py and sign-release.ps1 on the signing PC. The non-exportable signing key belongs to the Windows account that created it. Losing the key requires a manual upgrade to establish a new signing key.
 3. Run test-updates.ps1. Create a draft GitHub release tagged vMAJOR.MINOR.PATCH with JohnBoard-Windows.zip, JohnBoard-Host-Windows.zip and both corresponding .zip.sig files. Verify all four assets and publish as the latest stable release. Repeat for Kesslur/JohnBoard-Desktop using only JohnBoard-Windows.zip and its signature. Never publish JohnBoard-Host-PRIVATE.zip.

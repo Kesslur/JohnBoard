@@ -20,6 +20,12 @@ Reopen JohnBoardHost.exe to check status, replace the bot token or remove the se
 
 The host checks verified device sessions and Discord voice membership. Version 1.3 stores shared server uploads in the service state database devices.db. Back up that database with the service stopped. Uploads pause below 5 GB of free space. Initial limits are 64 control connections and 12 active voice servers. One channel per server at a time.
 
+## Voice connections
+
+The bot joins deafened on the first Play and stays connected through silence. The first caller can disconnect the bot with **Leave** beside their channel picker. The bot also leaves when that caller leaves Discord voice or switches channels. Playing a sound from another account does not transfer control of the connection. A desktop or network session ending on its own does not disconnect the bot.
+
+Update the host first, then the desktop to v1.6.0 or later. Older desktops can still play sounds and end the connection by leaving Discord voice. Only the updated desktop shows **Leave**.
+
 ## Server artwork
 
 Version 1.5.0 sends the server’s icon and banner hashes with the library to eligible voice members. When the Discord gateway omits an image, the host checks the server through Discord’s API in the background. Clients download images directly from Discord. The bot needs no extra permissions. If an old host sends no images, use **Check for updates** here and keep the desktop library open.
@@ -34,22 +40,22 @@ Use build-host.ps1 on Windows x64 with the bundled Node runtime beside it. For t
 
 ## Service updates
 
-Open JohnBoardHost.exe and click **Check for updates**. The installed service contacts GitHub, fetches the host ZIP and its signature, then checks the signature, version and file hash. It switches workers when the last voice connection is idle. You may close the setup window. The status line shows the running worker version. The service wrapper uses the new build at its next start.
+Open JohnBoardHost.exe and click **Check for updates**. The installed service contacts GitHub, fetches the host ZIP and its signature, then checks the signature, version and file hash. It switches workers after JohnBoard leaves all voice channels. A silent connection still counts. You may close the setup window. The status line shows the running worker version. The service wrapper uses the new build at its next start.
 
 Version 1.1 and newer also check automatically 30 seconds after service startup and every six hours. The server needs outbound HTTPS access to GitHub. A GitHub account is unnecessary.
 
 ### If the service stops
 
-Open **JohnBoard Host** and look at the first status line. In the v1.5.1 setup window, choose **Start service** to reconnect using the existing installation. If Windows cannot start it, extract the latest host ZIP, leave the token blank and choose **Reinstall and start**. This reuses the installed token, key and shared library. An older setup window may display a previous Online timestamp beside Stopped. The Windows service state takes precedence.
+Open **JohnBoard Host** and look at the first status line. In the v1.6.0 setup window, choose **Start service** to reconnect using the existing installation. If Windows cannot start it, extract the latest host ZIP, leave the token blank and choose **Reinstall and start**. This reuses the installed token, key and shared library. An older setup window may display a previous Online timestamp beside Stopped. The Windows service state takes precedence.
 
-The v1.5.1 bot worker checks the existing service pipe every ten seconds. If Windows ends the service unexpectedly, the worker exits so a replacement can reconnect. This check works with older launchers. To see the new service controls, open the setup window from the latest host ZIP.
+The v1.6.0 bot worker checks the existing service pipe every ten seconds. If Windows ends the service unexpectedly, the worker exits so a replacement can reconnect. This check works with older launchers. To see the new service controls, open the setup window from the latest host ZIP.
 
 ### Upgrading an older setup window
 
 The older **Install or update and start** button copies the files next to that launcher. It does not check GitHub. For the new manual button:
 
 1. Extract the [latest host ZIP](https://github.com/Kesslur/JohnBoard/releases/latest/download/JohnBoard-Host-Windows.zip) into a new folder on the host PC. Do not overwrite the private backup.
-2. Run the new JohnBoardHost.exe. If the window asks you to install this version, wait for an idle channel, leave the token blank and click **Install v1.5.1 and start**. This restarts the service and reuses the existing key, token and database.
+2. Run the new JohnBoardHost.exe. If the window asks you to install this version, wait for the bot to leave all channels, leave the token blank and click **Install v1.6.0 and start**. This restarts the service and reuses the existing key, token and database.
 3. When the status shows **Online**, use **Check for updates** for future releases. Keep this setup window's launcher folder. If the host already updated in the background, restarting its service once can load the new wrapper.
 
 Use **Allow LAN** only on a trusted network if the worker runtime path changed and local connections are blocked.

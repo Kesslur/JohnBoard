@@ -110,6 +110,40 @@ with sync_playwright() as pw:
   page.click('#stop')
   assert page.locator('#output,#localOnly').count()==0
   assert page.evaluate('data.items.length')==1
+  assert page.locator('#leaveVoice').is_hidden() # Legacy host has no call information.
+  # Use the complete desktop HTTP API and real host handler with a fake voice adapter.
+  page.unroute('**/api/voice/play/**')
+  page.route('**/api/voice/connect*',lambda route:route.fulfill(json={'id':'123','channels':[{'name':'Studio / Lounge','id':'90','guild':'55','server':'Studio','channel':'Lounge'}]}))
+  page.click('#voice')
+  page.click('[data-room]')
+  page.wait_for_function("data.board==='90' && !dlg.open")
+  assert page.locator('#leaveVoice').is_hidden()
+  page.evaluate("async()=>{await api('add?name=Studio',new Int16Array(144000));await reload()}")
+  page.fill('#query','Studio')
+  page.click('.play')
+  page.wait_for_selector('#leaveVoice')
+  page.click('#stop')
+  assert page.locator('#status').inner_text()=='In voice'
+  before=page.evaluate("destination.call.leaveId")
+  assert page.evaluate("async()=>{try{await api('voice/leave',{channel:'90',leaveId:'old'})}catch(e){return e.message}}").startswith('JohnBoard rejoined')
+  assert page.evaluate("async()=>{try{await api('voice/leave',{channel:'91',leaveId:destination.call.leaveId})}catch(e){return e.message}}").startswith('Choose the current')
+  page.evaluate('reload()')
+  assert page.evaluate('destination.call.leaveId')==before
+  with page.expect_request('**/api/voice/leave*') as leaving:
+   page.click('#leaveVoice')
+  assert leaving.value.post_data_json==dict(channel='90',leaveId=before)
+  page.wait_for_selector('#leaveVoice',state='hidden')
+  assert page.locator('#status').inner_text()=='Ready for Discord'
+  assert page.locator('#query').input_value()=='Studio'
+  assert page.locator('article').count()==1 and not joins
+  page.wait_for_timeout(400)
+  page.click('.play')
+  page.wait_for_selector('#leaveVoice')
+  assert page.evaluate('destination.call.leaveId')!=before
+  page.click('#leaveVoice')
+  page.wait_for_selector('#leaveVoice',state='hidden')
+  assert not page.locator('article.playing').count()
+  assert not joins
   other=b.new_page()
   other.goto('http://127.0.0.1:3916')
   other.click('#cancel')

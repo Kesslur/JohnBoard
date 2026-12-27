@@ -1,5 +1,6 @@
 const DHT=require('hyperdht'),fs=require('fs')
 const D=require('discord.js'),V=require('@discordjs/voice')
+const {randomUUID}=require('node:crypto')
 const {Readable}=require('node:stream')
 const {decode}=require('./storage')
 const config=require('./discord.json')
@@ -85,22 +86,47 @@ function playback(bot,voice=V,db=new (require('node:sqlite').DatabaseSync)(':mem
   return {found,reason:found.length?undefined:reason}
  }
  function channels(uid){return inspect(uid).found}
- function keepAlive(a){
-  clearTimeout(a.timer)
-  a.timer=setTimeout(()=>end(a),90000)
+ function stopClip(a){
+  a.request=null
+  a.player.stop(true)
+  a.resource=null
  }
  function end(a){
   if(active.get(a.c.guildId)!==a)return
-  active.delete(a.c.guildId);clearTimeout(a.timer)
-  a.player.stop(true)
+  active.delete(a.c.guildId)
+  stopClip(a)
   if(a.conn.state.status!=='destroyed')a.conn.destroy()
+ }
+ // The first caller owns the connection until they leave Discord voice.
+ // Last playback controls and short-lived desktop sockets are independent.
+ function current(guild){
+  const a=active.get(guild.id)
+  if(a&&guild.voiceStates.cache.get(a.owner)?.channelId!==a.c.id){
+   end(a)
+   return
+  }
+  return a
+ }
+ function callState(c,uid){
+  const a=current(c.guild)
+  if(!a||a.c.id!==c.id||!a.connected)return {connected:false}
+  // Only the owner receives a handle. A delayed Leave must never end a
+  // newer connection, even if the same account brought the bot back.
+  return a.owner===uid?{connected:true,leaveId:a.id}:{connected:true}
  }
  bot.on('voiceStateUpdate',(old,v)=>{
   const a=active.get(v.guild.id)
   if(!a)return
-  if((v.id===a.uid&&!channels(a.uid).some(x=>x.id===a.c.id))||
+  if((v.id===a.owner&&v.channelId!==a.c.id)||
      (v.id===bot.user.id&&(v.serverMute||v.channelId!==a.c.id)))end(a)
+  else if(v.id===a.uid&&(v.channelId!==a.c.id||v.serverMute||v.serverDeaf))stopClip(a)
  })
+ bot.on('channelDelete',c=>{
+  const a=active.get(c.guildId)
+  if(a?.c.id===c.id)end(a)
+ })
+ bot.on('guildDelete',g=>{const a=active.get(g.id);if(a)end(a)})
+ bot.on('guildAvailable',current)
  const handle=async(uid,m,session)=>{
   if(!bot.isReady())return {error:'offline'}
   if(m.op==='connect'){
@@ -111,29 +137,36 @@ function playback(bot,voice=V,db=new (require('node:sqlite').DatabaseSync)(':mem
    }))}
   }
   const level=Math.max(0,Math.min(1,Number(m.volume)||0))
-  if(['stop','leave','volume'].includes(m.op)){
-   for(const a of active.values())if(a.session===session&&a.uid===uid){
-    if(m.op==='leave')end(a)
-    if(m.op==='stop'){a.request=null;a.player.stop(true)}
+  if(m.op==='stop'||m.op==='volume'){
+   for(const a of active.values())if(a.session===session&&a.uid===uid&&(!m.channel||m.channel===a.c.id)){
+    if(m.op==='stop')stopClip(a)
     if(m.op==='volume')a.resource?.volume.setVolume(level)
    }
    return {}
   }
   const c=channels(uid).find(c=>c.id===m.channel)
   if(!c)return {error:'channel'}
+  if(m.op==='leave'){
+   const a=current(c.guild)
+   if(!a||a.c.id!==c.id)return {left:false,call:{connected:false}}
+   if(a.owner!==uid)return {error:'notOwner'}
+   if(a.id!==m.leaveId)return {error:'callChanged'}
+   end(a)
+   return {left:true,call:{connected:false}}
+  }
   if(m.op==='play'&&c.guild.voiceStates.cache.get(uid)?.selfDeaf)return {error:'deafened'}
   // Older desktops send join when opening a library. Acknowledge without joining.
   if(m.op==='join')return {joined:true}
   // Include artwork even when the library revision is unchanged. The client
   // can pick up a host update or a changed Discord image without a new login.
   if(m.op==='catalog'&&m.artwork===true){
-   return {...library.run(c.guildId,uid,m),artwork:{...artwork(c),hostVersion}}
+   return {...library.run(c.guildId,uid,m),artwork:{...artwork(c),hostVersion},call:callState(c,uid)}
   }
   if(m.op!=='play')return library.run(c.guildId,uid,m)
   if(Date.now()-(recent.get(uid)||0)<350)return {error:'rate'}
   recent.set(uid,Date.now())
   setTimeout(()=>{if(Date.now()-recent.get(uid)>=350)recent.delete(uid)},2000).unref()
-  let a=active.get(c.guildId)
+  let a=current(c.guild)
   if(a&&a.c.id!==c.id)return {error:'busy'}
   if(!a&&active.size>=12)return {error:'busy'}
   let pcm
@@ -148,27 +181,37 @@ function playback(bot,voice=V,db=new (require('node:sqlite').DatabaseSync)(':mem
   if(!a){
    const player=voice.createAudioPlayer()
    const conn=voice.joinVoiceChannel({guildId:c.guildId,channelId:c.id,adapterCreator:c.guild.voiceAdapterCreator,selfDeaf:true,selfMute:false})
-   a={c,conn,player}
+   a={c,conn,player,owner:uid,id:randomUUID(),connected:false}
    active.set(c.guildId,a)
    const fail=()=>end(a)
-   conn.on('error',fail);player.on('error',fail)
+   conn.on('error',fail)
    conn.on(voice.VoiceConnectionStatus.Disconnected,fail)
+   conn.on(voice.VoiceConnectionStatus.Destroyed,fail)
+   // Release the finished clip without disconnecting the voice session.
+   player.on(voice.AudioPlayerStatus.Idle,()=>{a.resource=null})
+   player.on('error',error=>{if(error.resource===a.resource)player.stop(true)})
    conn.subscribe(player)
   }
   const request=a.request=Symbol()
   a.uid=uid;a.session=session
-  keepAlive(a)
   try{
    await voice.entersState(a.conn,voice.VoiceConnectionStatus.Ready,12000)
-   if(active.get(c.guildId)!==a||a.request!==request)return {error:'cancelled'}
-   if(!channels(uid).some(x=>x.id===c.id)){end(a);return {error:'channel'}}
+   if(current(c.guild)!==a)return {error:'cancelled'}
+   a.connected=true
+   if(a.request!==request)return {error:'cancelled'}
+   if(!channels(uid).some(x=>x.id===c.id))return {error:'channel'}
    if(c.guild.voiceStates.cache.get(uid)?.selfDeaf)return {error:'deafened'}
    const resource=voice.createAudioResource(Readable.from([stereo(pcm)]),{inputType:voice.StreamType.Raw,inlineVolume:true})
    resource.volume.setVolume(level)
    a.resource=resource;a.player.play(resource)
    await voice.entersState(a.player,voice.AudioPlayerStatus.Playing,5000)
-   return {}
-  }catch{if(a.request===request)end(a);return {error:'failed'}}
+   if(active.get(c.guildId)!==a||a.request!==request)return {error:'cancelled'}
+   return {call:callState(c,uid)}
+  }catch{
+   if(!a.connected)end(a)
+   else if(a.request===request)a.player.stop(true)
+   return {error:'failed'}
+  }
  }
  handle.idle=()=>active.size===0
  return handle
