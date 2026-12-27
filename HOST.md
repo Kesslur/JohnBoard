@@ -24,7 +24,7 @@ The host checks verified device sessions and Discord voice membership. Version 1
 
 The bot joins deafened on the first Play and stays connected through silence. The first caller can disconnect the bot with **Leave** beside their channel picker. The bot also leaves when that caller leaves Discord voice or switches channels. Playing a sound from another account does not transfer control of the connection. A desktop or network session ending on its own does not disconnect the bot.
 
-Update the host first, then the desktop to v1.6.0 or later. Older desktops can still play sounds and end the connection by leaving Discord voice. Only the updated desktop shows **Leave**.
+Update the host and desktop to v1.7.0 or later for **Pause** and **Resume** in Discord. Only the device that played a sound can pause and resume it. Starting another sound replaces the paused one. Pausing keeps the bot connected and preserves the original caller's **Leave** button. Older desktops can still play sounds.
 
 ## Server artwork
 
@@ -55,7 +55,7 @@ The v1.6.0 bot worker checks the existing service pipe every ten seconds. If Win
 The older **Install or update and start** button copies the files next to that launcher. It does not check GitHub. For the new manual button:
 
 1. Extract the [latest host ZIP](https://github.com/Kesslur/JohnBoard/releases/latest/download/JohnBoard-Host-Windows.zip) into a new folder on the host PC. Do not overwrite the private backup.
-2. Run the new JohnBoardHost.exe. If the window asks you to install this version, wait for the bot to leave all channels, leave the token blank and click **Install v1.6.0 and start**. This restarts the service and reuses the existing key, token and database.
+2. Run the new JohnBoardHost.exe. If the window asks you to install this version, wait for the bot to leave all channels, leave the token blank and click **Install v1.7.0 and start**. This restarts the service and reuses the existing key, token and database.
 3. When the status shows **Online**, use **Check for updates** for future releases. Keep this setup window's launcher folder. If the host already updated in the background, restarting its service once can load the new wrapper.
 
 Use **Allow LAN** only on a trusted network if the worker runtime path changed and local connections are blocked.

@@ -133,9 +133,11 @@ html.pinned #serverBanner{visibility:hidden}
 #grid.waiting article,#grid.waiting button{cursor:wait}
 #grid.waiting :is(.play,.preview,.more){opacity:.48}
 #serverStats{font:14px/1.4 Consolas,monospace;color:var(--muted);white-space:nowrap}
-#stop{margin-left:auto;flex:none;color:#c4c8db;gap:10px;padding:4px 10px;min-height:32px}
-#stop .symbol{font-size:13px}
-#hero.playing #stop{color:var(--ink);background:var(--soft)}
+#pause{margin-left:auto;flex:none;color:#c4c8db;gap:9px;padding:4px 10px;min-height:30px;
+  font-weight:500;background:transparent;text-shadow:0 1px 4px #000b}
+#pause .symbol{font-size:13px}
+#pause:disabled{opacity:1}
+#pause:enabled:hover{background:#ffffff12;color:var(--ink)}
 #hero.playing #serverStats{display:none}
 #identity{height:var(--identity);position:relative;gap:15px;padding:0 19px 8px}
 #hero canvas,#serverBanner{position:absolute;inset:0;width:100%;height:100%;z-index:-1;pointer-events:none}
@@ -143,8 +145,6 @@ html.pinned #serverBanner{visibility:hidden}
   mask-image:linear-gradient(90deg,transparent,#0004 17%,black 48%),linear-gradient(180deg,#0007,black 25%,black 76%,transparent);
   mask-composite:intersect}
 #hero:has(#serverBanner:not([hidden])) canvas{display:none}
-html:not(.scrolled) #hero:has(#serverBanner:not([hidden])) #stop{background:#101117aa;color:var(--ink)}
-html:not(.scrolled) #hero:has(#serverBanner:not([hidden])) #stop:hover{background:var(--control)}
 #avatar{width:60px;height:60px;border-radius:50%;position:relative;flex:none;overflow:hidden;
   background:linear-gradient(135deg,#53477e,#34304f);border:1px solid #ffffff35}
 #initials,#serverIcon{display:grid;position:absolute;inset:0;place-items:center;object-fit:cover;width:100%;height:100%}
@@ -319,7 +319,7 @@ dialog:has(#rooms) #personal{margin-top:12px}
  #serverStats{font-size:12px}
  #status{font-size:13px;gap:5px}
  #status i{width:6px;height:6px}
- #stop,#mute{padding:4px 7px}
+ #pause,#mute{padding:4px 7px}
  .control:first-child{width:90px}
  .control:nth-child(2){width:125px}
  #level{gap:6px;padding:0 8px}
@@ -340,7 +340,7 @@ dialog:has(#rooms) #personal{margin-top:12px}
  #uploadTarget{width:100%}
  #add,#dropProgress{padding:9px;gap:9px}
  #addLabel,#cancelDrop{padding:6px 9px}
- #version,#stop b,#serverStats,.control>span,.control>label,#mute b,#voice svg:last-child{display:none}
+ #version,#pause b,#serverStats,.control>span,.control>label,#mute b,#voice svg:last-child{display:none}
  #windowButtons button{width:29px}
  #windowButtons::before{margin:0 3px}
  #settings{width:29px}

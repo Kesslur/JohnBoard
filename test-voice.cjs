@@ -15,7 +15,13 @@ async function test(){
   joins++
   assert.equal(opts.channelId,'88');assert.equal(opts.selfDeaf,true);assert.equal(opts.selfMute,false)
   return Object.assign(new EventEmitter(),{state:{status:'ready'},subscribe(){},destroy(){}})
- },createAudioPlayer:()=>Object.assign(new EventEmitter(),{stop(){stopped++},play(resource){this.done=(async()=>{for await(const packet of resource.playStream){assert(packet.length);encoded++}})()}}),entersState:async o=>o.done}
+ },createAudioPlayer:()=>Object.assign(new EventEmitter(),{
+  state:{status:V.AudioPlayerStatus.Playing},
+  pause(){this.state.status=V.AudioPlayerStatus.Paused;return true},
+  unpause(){this.state.status=V.AudioPlayerStatus.Playing;return true},
+  stop(){stopped++},
+  play(resource){this.done=(async()=>{for await(const packet of resource.playStream){assert(packet.length);encoded++}})()}
+ }),entersState:async o=>o.done}
  const net=await require('hyperdht/testnet')(4)
  const node=()=>net.createNode({firewalled:false})
  const keys=DHT.keyPair(),device=DHT.keyPair()
@@ -104,6 +110,10 @@ async function test(){
  assert.equal(joins,0)
  const first=await send('play',{channel:'88',volume:.7,clip:items[0].id})
  assert(first.call.connected&&first.call.leaveId)
+ const other=connect()
+ const control={channel:'88',playbackId:first.playback.id}
+ assert((await send('pause',control)).playback.paused)
+ assert.equal((await other.request({uid,op:'resume',...control})).playback.paused,false)
  assert.deepEqual((await send('catalog',{...artworkQuery,version})).call,first.call)
  const second='333333333333333333'
  assert.equal((await handle(second,{op:'catalog',channel:'88'},{})).error,'channel')
@@ -128,7 +138,11 @@ async function test(){
  assert.equal((await handle(second,{op:'upload',channel:'88',audio,name:'Other copy'},{})).error,'duplicate')
  assert.equal(peerItems[0].editable,0)
  assert.equal(peerItems[0].id,items[0].id)
- assert.deepEqual(await handle(second,{op:'play',channel:'88',clip:items[0].id,volume:.7},{}),{call:{connected:true}})
+ const replacement=await handle(second,{op:'play',channel:'88',clip:items[0].id,volume:.7},{})
+ assert.deepEqual(replacement.call,{connected:true})
+ assert.notEqual(replacement.playback.id,first.playback.id)
+ assert.equal((await send('catalog',artworkQuery)).playback,null)
+ assert.equal((await send('pause',control)).error,'clipChanged')
  assert.deepEqual((await handle(second,{op:'catalog',...artworkQuery},{})).call,{connected:true})
  assert.equal((await handle(second,{op:'leave',channel:'88',leaveId:first.call.leaveId},{})).error,'notOwner')
  assert.equal((await handle(second,{op:'remove',channel:'88',id:items[0].id},{})).error,'denied')
@@ -145,7 +159,6 @@ async function test(){
  assert(read.run('55',uid,{op:'upload',audio,name:'Restored'}).saved)
  assert.equal(joins,1)
  assert(encoded>=50)
- const other=connect()
  await other.request({op:'stop',uid})
  assert.equal(stopped,0)
  await send('stop')

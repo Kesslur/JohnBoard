@@ -10,12 +10,12 @@ See [Windows host setup](HOST.md) for the separate automatic background service.
 
 ## Play in Discord voice
 
-1. Update the bot host and desktop to v1.6.0 or newer for the Leave button and persistent voice connections. A server manager invites JohnBoard once with View Channel, Connect and Speak.
+1. Update the bot host and desktop to v1.7.0 or newer for Pause and Resume in Discord. A server manager invites JohnBoard once with View Channel, Connect and Speak.
 2. Link Discord and join a normal server voice channel in Discord. Choose your server and channel in JohnBoard. You can keep your mic muted. Undeafen to play. The bot joins deafened when you play the first sound.
 3. Upload sounds to share them with JohnBoard users in that server. The host stores up to 1,000 clips per server. All eligible voice channels in a server share one library. Only uploaders can edit or remove their clips. Stars and recent plays stay on your device. Headphones preview privately.
 4. Close the picker for your private library and existing peer boards. Personal clips stay private. Upload files while a server is selected to share them.
 
-**In voice** means JohnBoard is in your channel. There is no idle timeout. Whoever brought the bot in can click **Leave** beside the channel picker. This disconnects only JohnBoard and keeps the library open. **Stop** or Esc ends the current clip and leaves the bot connected. The next Play brings it back if needed.
+**In voice** means JohnBoard is in your channel. There is no idle timeout. Whoever brought the bot in can click **Leave** beside the channel picker. This disconnects only JohnBoard and keeps the library open. The next Play brings it back if needed.
 
 JohnBoard leaves automatically when that first caller disconnects from Discord voice or switches channels. Friends can play sounds without taking over the call. Minimizing or closing the desktop app does not disconnect the bot.
 
@@ -37,7 +37,9 @@ The desktop checks private boards against their synced copies. For Discord serve
 
 ## Playback and server artwork
 
-The top card shows your current library. The player stays visible as you scroll. Select the channel button to switch servers or **Personal library** to go back to your own sounds. Use Stop or Esc to stop playback. The volume slider and Mute control the sound sent to Discord. This device remembers the volume.
+The top card shows your current library. The player stays visible as you scroll. Select the channel button to switch servers or **Personal library** to go back to your own sounds. The volume slider and Mute control the sound sent to Discord. This device remembers the volume.
+
+Use **Pause** and **Resume** at the top right of the player for private previews and sounds you play in Discord. A new sound replaces the paused one. Press **Esc** or click the square on the active sound to stop it without disconnecting the bot.
 
 The middle panel groups **All sounds**, **Favorites**, **Recently played**, search, tags and sorting. Press **/** to search by name or tag. Click a tag to add or remove it from the filter. **Tags** opens the complete list. Select **All sounds** to clear filters and return to the default order.
 

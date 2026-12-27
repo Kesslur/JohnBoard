@@ -1,13 +1,18 @@
 let destination=null,volumeDelay,leaving=null,callEpoch=0,pendingPlay=0
-// A catalog request that started before Play or Leave must not overwrite
-// the newer reply. The call may also change without any edits to the board.
-function updateCall(room,call,epoch){
+// A catalog request started before a playback command must not overwrite
+// its reply. The call may also change without any edits to the board.
+function updateCall(room,call,epoch,playback){
  if(!room||room!==destination||leaving||epoch!==callEpoch||typeof call?.connected!=='boolean')return
- if(room.call?.connected===call.connected&&room.call?.leaveId===call.leaveId)return
- const disconnected=room.call?.connected&&!call.connected
+ const changed=room.call?.connected!==call.connected||room.call?.leaveId!==call.leaveId
  room.call=call
- if(disconnected&&current&&!previewing&&!pendingPlay)stop(false)
- else if(data)status()
+ if(current&&!previewing&&!pendingPlay&&!pausePending){
+  if(!call.connected)return stop(false)
+  if(discordClip?.id&&playback!==undefined){
+   if(playback?.id!==discordClip.id)return stop(false)
+   if(paused!==playback.paused||(!paused&&!timer))return syncPlayback(playback)
+  }
+ }
+ if(changed&&data)status()
 }
 function showLeave(){
  const button=el('leaveVoice')
@@ -46,7 +51,8 @@ async function leaveVoice(){
  }
 }
 document.getElementById('leaveVoice').onclick=leaveVoice
-function personalLibrary(){
+async function personalLibrary(){
+ if(current&&!previewing)await stop()
  sessionStorage.setItem('personalOnce','1')
  sessionStorage.removeItem('serverBoard')
  location.reload()
@@ -146,10 +152,12 @@ function restoreVoice(){
 async function playDiscord(a,n){
  const target=destination
  const epoch=pendingPlay=++callEpoch
+ let clip
  try{
   const response=await api('voice/play/'+a.id,{channel:target.id,volume:volume.value/100})
   if(response.headers.get('content-type')?.includes('application/json')){
-   const {call}=await response.json()
+   const {call,playback}=await response.json()
+   clip=playback
    if(epoch===callEpoch){
     callEpoch++
     updateCall(target,call,callEpoch)
@@ -163,6 +171,34 @@ async function playDiscord(a,n){
   if(n===serial&&!leaving&&!e.message.startsWith('Undeafen'))openVoice()
   throw e
  }finally{if(pendingPlay===epoch)pendingPlay=0}
- if(n===serial)timer=setTimeout(()=>stop(false),a.duration*1000+150)
+ if(n===serial)syncPlayback(clip||{paused:false,remainingMs:a.duration*1000})
+}
+function syncPlayback(clip){
+ clearTimeout(timer);timer=null
+ discordClip=clip
+ paused=clip.paused
+ if(!paused){
+  const n=serial
+  timer=setTimeout(()=>{if(n===serial)stop(false)},clip.remainingMs+150)
+ }
+ status()
+}
+async function pauseDiscord(next,n){
+ const target=destination,playbackId=discordClip.id
+ const epoch=++callEpoch
+ // A late acknowledgement may arrive after the old end time. Only the host
+ // knows how much audio was actually played before pausing.
+ clearTimeout(timer);timer=null
+ try{
+  const response=await api(next?'voice/pause':'voice/resume',{channel:target.id,playbackId})
+  const {playback}=await response.json()
+  if(n===serial&&target===destination&&playback.id===playbackId)syncPlayback(playback)
+ }catch(e){
+  if(n===serial&&target===destination&&e.status!==410){
+   if(e.unavailable)reconnect(target)
+   scheduleRefresh(0)
+  }
+  throw e
+ }finally{if(callEpoch===epoch)++callEpoch}
 }
 

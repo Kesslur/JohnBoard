@@ -114,6 +114,17 @@ function playback(bot,voice=V,db=new (require('node:sqlite').DatabaseSync)(':mem
   // newer connection, even if the same account brought the bot back.
   return a.owner===uid?{connected:true,leaveId:a.id}:{connected:true}
  }
+ // Each Play gets a new handle, even when the same sound is played twice.
+ // Only the desktop that started it may pause or resume that resource.
+ function controls(a,uid,session){
+  if(!session||a.uid!==uid)return false
+  return a.session===session||!!session.device&&a.session?.device===session.device
+ }
+ function playbackState(a,uid,session){
+  if(!a?.resource||a.playbackId!==a.request||!controls(a,uid,session))return null
+  const remainingMs=Math.max(0,a.durationMs-(a.resource.playbackDuration||0))
+  return {id:a.playbackId,paused:a.player.state.status===voice.AudioPlayerStatus.Paused,remainingMs}
+ }
  bot.on('voiceStateUpdate',(old,v)=>{
   const a=active.get(v.guild.id)
   if(!a)return
@@ -138,7 +149,10 @@ function playback(bot,voice=V,db=new (require('node:sqlite').DatabaseSync)(':mem
   }
   const level=Math.max(0,Math.min(1,Number(m.volume)||0))
   if(m.op==='stop'||m.op==='volume'){
-   for(const a of active.values())if(a.session===session&&a.uid===uid&&(!m.channel||m.channel===a.c.id)){
+   for(const a of active.values())if(controls(a,uid,session)&&(!m.channel||m.channel===a.c.id)){
+    // Legacy clients can stop only on the socket that started the sound.
+    const matches=m.playbackId==null?a.session===session:m.playbackId===a.request
+    if(!matches)continue
     if(m.op==='stop')stopClip(a)
     if(m.op==='volume')a.resource?.volume.setVolume(level)
    }
@@ -154,13 +168,23 @@ function playback(bot,voice=V,db=new (require('node:sqlite').DatabaseSync)(':mem
    end(a)
    return {left:true,call:{connected:false}}
   }
-  if(m.op==='play'&&c.guild.voiceStates.cache.get(uid)?.selfDeaf)return {error:'deafened'}
+  if((m.op==='play'||m.op==='resume')&&c.guild.voiceStates.cache.get(uid)?.selfDeaf)return {error:'deafened'}
+  if(m.op==='pause'||m.op==='resume'){
+   const a=current(c.guild)
+   const clip=a?.c.id===c.id&&playbackState(a,uid,session)
+   if(!clip||!clip.remainingMs||clip.id!==m.playbackId)return {error:'clipChanged'}
+   const pause=m.op==='pause'
+   if(clip.paused!==pause&&!(pause?a.player.pause():a.player.unpause()))return {error:'clipChanged'}
+   return {playback:playbackState(a,uid,session)}
+  }
   // Older desktops send join when opening a library. Acknowledge without joining.
   if(m.op==='join')return {joined:true}
   // Include artwork even when the library revision is unchanged. The client
   // can pick up a host update or a changed Discord image without a new login.
   if(m.op==='catalog'&&m.artwork===true){
-   return {...library.run(c.guildId,uid,m),artwork:{...artwork(c),hostVersion},call:callState(c,uid)}
+   const a=current(c.guild)
+   return {...library.run(c.guildId,uid,m),artwork:{...artwork(c),hostVersion},call:callState(c,uid),
+    playback:a?.c.id===c.id?playbackState(a,uid,session):null}
   }
   if(m.op!=='play')return library.run(c.guildId,uid,m)
   if(Date.now()-(recent.get(uid)||0)<350)return {error:'rate'}
@@ -192,7 +216,7 @@ function playback(bot,voice=V,db=new (require('node:sqlite').DatabaseSync)(':mem
    player.on('error',error=>{if(error.resource===a.resource)player.stop(true)})
    conn.subscribe(player)
   }
-  const request=a.request=Symbol()
+  const request=a.request=randomUUID()
   a.uid=uid;a.session=session
   try{
    await voice.entersState(a.conn,voice.VoiceConnectionStatus.Ready,12000)
@@ -206,7 +230,9 @@ function playback(bot,voice=V,db=new (require('node:sqlite').DatabaseSync)(':mem
    a.resource=resource;a.player.play(resource)
    await voice.entersState(a.player,voice.AudioPlayerStatus.Playing,5000)
    if(active.get(c.guildId)!==a||a.request!==request)return {error:'cancelled'}
-   return {call:callState(c,uid)}
+   a.playbackId=request
+   a.durationMs=Math.ceil(pcm.length/48) // 24 kHz mono, 16-bit samples
+   return {call:callState(c,uid),playback:playbackState(a,uid,session)}
   }catch{
    if(!a.connected)end(a)
    else if(a.request===request)a.player.stop(true)

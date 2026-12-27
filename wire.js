@@ -83,7 +83,8 @@ async function serve(node,pair,authenticate,handle){
   if(connections>=64)return sock.destroy()
   connections++
   let deadline,busy=0,until=0,count=0
-  const session={}
+  // Keep playback controls bound to the authenticated desktop across idle reconnects.
+  const session={device:sock.remotePublicKey.toString('hex')}
   function reset(ms){clearTimeout(deadline);deadline=setTimeout(()=>sock.destroy(),ms)}
   reset(20000)
   sock.on('close',()=>{connections--;clearTimeout(deadline)})
@@ -93,7 +94,7 @@ async function serve(node,pair,authenticate,handle){
    if(++count>requestsPerSecond)throw Error()
    busy++
    async function dispatch(){
-    const result=await authenticate(sock.remotePublicKey.toString('hex'),m)
+    const result=await authenticate(session.device,m)
     if(!result.uid)return result
     if(sock.destroyed)return {}
     reset(200000)

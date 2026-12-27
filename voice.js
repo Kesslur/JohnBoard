@@ -48,13 +48,19 @@ function install({app,db,q,get}){
  }
  const router=require('express').Router()
  router.use(require('express').json({limit:'2kb'}))
- router.post(['/join','/connect','/play/:id','/stop','/leave','/volume'],async(r,s)=>{
+ router.post(['/join','/connect','/play/:id','/pause','/resume','/stop','/leave','/volume'],async(r,s)=>{
   if(!r.uid||r.uid.startsWith('guest-'))return s.status(403).send('Link Discord first.')
   const op=r.path.split('/')[1]
   const info={id:clientId,name:'JohnBoard',channels:[]}
-  if(['volume','stop'].includes(op)&&!connection)return s.sendStatus(200)
+  if(['volume','stop'].includes(op)&&!connection&&!r.body?.playbackId)return s.sendStatus(200)
   try{
    const msg={op,uid:r.uid,channel:r.body?.channel??r.query.room,volume:r.body?.volume}
+   const transport=op==='pause'||op==='resume'
+   if(transport||(['volume','stop'].includes(op)&&r.body?.playbackId!=null)){
+    const id=r.body?.playbackId
+    if(!r.query.room||msg.channel!==r.query.room||typeof id!=='string'||!id||id.length>64)return s.status(400).send('Choose the current sound first.')
+    msg.playbackId=id
+   }
    if(op==='leave'){
     if(!r.query.room||msg.channel!==r.query.room||typeof r.body?.leaveId!=='string'||!r.body.leaveId)return s.status(400).send('Choose the current voice channel first.')
     msg.leaveId=r.body.leaveId
@@ -80,6 +86,14 @@ function install({app,db,q,get}){
    }
    if(!reply)return s.status(503).send(remote.reason())
    if(reply.error==='offline')return s.status(503).send('The host is reconnecting to Discord.')
+   if(transport){
+    if(reply.error==='clipChanged')return s.status(410).send('This sound ended or another sound started.')
+    if(reply.error==='unsupported')return s.status(409).send('Update JohnBoard Host to v1.7 or later to pause sounds.')
+    if(!reply.error){
+     if(reply.playback?.id!==msg.playbackId||reply.playback.paused!==(op==='pause'))return s.status(409).send('Could not confirm playback. Try again.')
+     return s.json({playback:reply.playback})
+    }
+   }
    if(op==='leave'){
     if(reply.error==='notOwner')return s.status(403).send('Only the person who brought JohnBoard into voice can disconnect it.')
     if(reply.error==='callChanged')return s.status(409).send('JohnBoard rejoined. Check the current call and try again.')
@@ -87,7 +101,7 @@ function install({app,db,q,get}){
     if(!reply.error)return s.json({left:reply.left,call:reply.call})
    }
    if(reply.error)return s.status(409).send(({deafened:'Undeafen in Discord to play. Your microphone can stay muted.',busy:'Bot busy in another channel.',channel:'Check Discord voice for channel availability.',rate:'Please wait before trying again.'})[reply.error]||'Voice playback failed. Check bot permissions.')
-   if(op==='play'&&reply.call)return s.json({call:reply.call})
+   if(op==='play'&&reply.call)return s.json({call:reply.call,playback:reply.playback})
    s.sendStatus(200)
   }catch(e){if(op==='connect')return s.json({...info,offline:true,reason:e.message==='Windows credential storage unavailable'?'Windows could not open the device credentials. Check your Windows profile.':'Voice setup failed on this PC. Restart JohnBoard and retry.'});s.status(503).send('Voice service unavailable.')}
  })
@@ -115,27 +129,27 @@ function install({app,db,q,get}){
  })
  async function catalog(r){
   const items=[]
-  let version,artwork,call
+  let version,artwork,call,playback
   do{
    const page=await r.call('catalog',{offset:items.length,artwork:items.length===0})
    if(!page.items||version&&version!==page.version)throw Object.assign(Error('Library changed. Refresh to retry.'),{shared:true})
-   if(!items.length){artwork=page.artwork;call=page.call}
+   if(!items.length){artwork=page.artwork;call=page.call;playback=page.playback}
    version=page.version
    items.push(...page.items)
    if(page.items.length<100)break
   }while(items.length<1000)
-  return {items,version,artwork,call}
+  return {items,version,artwork,call,playback}
  }
  shared.get('/list',async(r,s)=>{
-  const {items,version,artwork,call}=await catalog(r)
+  const {items,version,artwork,call,playback}=await catalog(r)
   const prefs=q('select fav,recent from prefs where person=? and clip=?')
   for(const a of items)Object.assign(a,{icon:'music'},prefs.get(r.uid,a.id))
-  s.json({owner:r.uid,board:r.query.room,boards:[],name:r.user.name,auth:true,items,version,artwork,call})
+  s.json({owner:r.uid,board:r.query.room,boards:[],name:r.user.name,auth:true,items,version,artwork,call,playback})
  })
  shared.get('/changes',async(r,s)=>{
   const details=r.query.art==='1'
-  const {version,artwork,call}=await r.call('catalog',{version:r.query.version,artwork:details})
-  if(details)return s.json({version,artwork,call})
+  const {version,artwork,call,playback}=await r.call('catalog',{version:r.query.version,artwork:details})
+  if(details)return s.json({version,artwork,call,playback})
   s.send(version)
  })
  shared.get('/audio/:id',async(r,s)=>s.send(decode(Buffer.from((await r.call('preview',{id:r.params.id})).audio,'base64'))))

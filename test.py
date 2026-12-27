@@ -15,9 +15,20 @@ with sync_playwright() as pw:
   page.evaluate("async()=>{await api('add?name=Example&tags=game',new Int16Array(48000));await reload()}")
   page.screenshot(path='check.png')
   assert page.locator('article').count()==1
+  assert page.locator('#pause').is_disabled()
   page.click('.preview')
   page.wait_for_selector('.playing')
-  page.click('#stop')
+  page.click('#pause')
+  page.wait_for_selector('#pause[aria-label="Resume playback"]:enabled')
+  assert page.evaluate("ctx.state==='suspended'&&paused&&previewing")
+  page.evaluate('window.savedSource=source;window.frozen=ctx.currentTime')
+  page.wait_for_timeout(2100)
+  assert page.evaluate("ctx.currentTime===window.frozen&&source===window.savedSource")
+  page.click('#pause')
+  page.wait_for_function("ctx.currentTime>window.frozen&&ctx.state==='running'&&!paused")
+  assert page.evaluate("source===window.savedSource")
+  page.click('.preview')
+  assert page.locator('#pause').is_disabled()
   page.click('[data-fav]')
   page.wait_for_selector('[data-fav][aria-pressed=true]')
   page.click('[data-view="1"]')
@@ -107,7 +118,9 @@ with sync_playwright() as pw:
   with page.expect_request('**/api/voice/play/**') as sent:
    page.click('.play')
   assert sent.value.post_data_json['channel']=='88'
-  page.click('#stop')
+  page.click('#pause')
+  assert 'Update JohnBoard Host' in page.locator('#toast').inner_text()
+  page.keyboard.press('Escape')
   assert page.locator('#output,#localOnly').count()==0
   assert page.evaluate('data.items.length')==1
   assert page.locator('#leaveVoice').is_hidden() # Legacy host has no call information.
@@ -122,7 +135,24 @@ with sync_playwright() as pw:
   page.fill('#query','Studio')
   page.click('.play')
   page.wait_for_selector('#leaveVoice')
-  page.click('#stop')
+  with page.expect_request('**/api/voice/pause*') as pause:
+   page.click('#pause')
+  page.wait_for_selector('#pause[aria-label="Resume playback"]:enabled')
+  assert page.locator('#status').inner_text()=='Paused · Studio'
+  clip=page.evaluate('discordClip.id')
+  assert pause.value.post_data_json==dict(channel='90',playbackId=clip)
+  assert page.evaluate("async()=>{try{await api('voice/resume',{channel:'91',playbackId:discordClip.id})}catch(e){return e.status}}")==400
+  assert page.evaluate("async()=>{try{await api('voice/resume',{channel:'90',playbackId:'old'})}catch(e){return e.status}}")==410
+  page.evaluate('reload()')
+  assert page.evaluate('paused&&!timer&&discordClip.paused')
+  with page.expect_request('**/api/voice/resume*') as resume:
+   page.click('#pause')
+  page.wait_for_selector('#pause[aria-label="Pause playback"]:enabled')
+  assert resume.value.post_data_json==pause.value.post_data_json
+  assert page.evaluate('!paused&&!!timer')
+  with page.expect_request('**/api/voice/stop*') as stop:
+   page.click('article.playing .play')
+  assert stop.value.post_data_json==dict(playbackId=clip)
   assert page.locator('#status').inner_text()=='In voice'
   before=page.evaluate("destination.call.leaveId")
   assert page.evaluate("async()=>{try{await api('voice/leave',{channel:'90',leaveId:'old'})}catch(e){return e.message}}").startswith('JohnBoard rejoined')
@@ -140,6 +170,8 @@ with sync_playwright() as pw:
   page.click('.play')
   page.wait_for_selector('#leaveVoice')
   assert page.evaluate('destination.call.leaveId')!=before
+  page.click('#pause')
+  page.wait_for_selector('#pause[aria-label="Resume playback"]')
   page.click('#leaveVoice')
   page.wait_for_selector('#leaveVoice',state='hidden')
   assert not page.locator('article.playing').count()

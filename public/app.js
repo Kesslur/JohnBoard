@@ -2,6 +2,7 @@ const $=s=>document.querySelector(s),el=id=>$('#'+id),icon=n=>'<i data-lucide="'
 const discord='<svg viewBox="0 0 24 20" fill="currentColor"><path fill-rule="evenodd" d="M4 2L9 0l1 2h4l1-2 5 2q4 6 4 14l-6 3-1.5-2.5 2.5-1.4Q12 18 5 15l2.5 1.5L6 19l-6-3Q0 8 4 2M6 10a2 2.4 0 1 0 4 0 2 2.4 0 1 0-4 0M14 10a2 2.4 0 1 0 4 0 2 2.4 0 1 0-4 0"/></svg>'
 let data,guest,view=0,selected=[],tags=[],current,ctx,source,previewing=false,timer,serial=0,notice,shown=[],limit=48,loading=false
 let refreshTimer,idleTimer,revision,reconnecting=null,importJob=null
+let paused=false,pausePending=false,discordClip=null
 const dlg=$('dialog'),query=el('query'),volume=el('volume'),sort=el('sort'),grid=el('grid')
 const add=el('add')
 const preferences=el('preferences')
@@ -47,7 +48,7 @@ async function api(path,obj,method='POST',signal){
   }
   throw Error('The library changed. Try again.')
  }
- if(!r.ok)throw Object.assign(Error(await r.text()),{unavailable:r.status===503})
+ if(!r.ok)throw Object.assign(Error(await r.text()),{unavailable:r.status===503,status:r.status})
  return r
 }
 const split=t=>[...new Set(t.split(',').map(a=>a.trim().toLowerCase()).filter(Boolean))]
@@ -62,7 +63,7 @@ async function reload(){
  if(target!==destination)return
  if(data?.owner&&d.owner!==data.owner)return location.reload()
  if(target&&d.artwork)updateArtwork(target,d.artwork)
- updateCall(target,d.call,epoch)
+ updateCall(target,d.call,epoch,d.playback)
  if(JSON.stringify(data)===JSON.stringify(d))return
  data=d;scheduleRefresh();guest=d.owner.startsWith('guest-')
  const picker=el('board')
@@ -147,7 +148,7 @@ function reconnect(room){
 function status(){
  const a=data.items.find(x=>x.id===current)
  const waiting=waitingForHost()
- const label=leaving?'Leaving voice…':a?(previewing?'Preview · ':'Discord · ')+a.name:waiting?'Reconnecting…':destination?.call?.connected?'In voice':destination?'Ready for Discord':'No channel'
+ const label=leaving?'Leaving voice…':a?(paused?'Paused · ':previewing?'Preview · ':'Discord · ')+a.name:waiting?'Reconnecting…':destination?.call?.connected?'In voice':destination?'Ready for Discord':'No channel'
  const indicator=el('status')
  indicator.title=a||destination?label:'Choose a Discord channel'
  indicator.classList.toggle('ready',!waiting&&(!!destination||!!a))
@@ -158,17 +159,32 @@ function status(){
  grid.classList.toggle('waiting',waiting)
  indicator.innerHTML='<i></i><b>'+esc(label)+'</b>'
  el('hero').classList.toggle('playing',!!a)
+ const pause=el('pause'),action=paused?'Resume':'Pause'
+ pause.disabled=!a||!!leaving||pausePending||(previewing?!source:!discordClip||waiting)
+ pause.setAttribute('aria-label',action+' playback')
+ pause.title=!a?'Play a sound to pause it':action+(previewing?' private preview':' in Discord')+' (Esc to stop)'
+ pause.querySelector('.symbol').textContent=paused?'\uE768':'\uE769'
+ pause.querySelector('b').textContent=action
  document.querySelectorAll('article.playing,#a'+(current||'none')).forEach(node=>{
- const on=node.id==='a'+current;node.classList.toggle('playing',on);node.querySelector('.play').innerHTML=icon(on&&!previewing?'square':'play');node.querySelector('.preview').innerHTML=icon(on&&previewing?'square':'headphones')
+  const on=node.id==='a'+current,name=node.querySelector('.clip b').textContent
+  node.classList.toggle('playing',on)
+  for(const local of [false,true]){
+   const button=node.querySelector(local?'.preview':'.play'),active=on&&previewing===local
+   button.innerHTML=icon(active?'square':local?'headphones':'play')
+   button.title=active?'Stop playback (Esc)':local?'Preview only on this PC':'Play in Discord'
+   button.setAttribute('aria-label',active?'Stop '+name:local?'Preview '+name+' privately':'Play in Discord '+name)
+  }
  })
  draw()
 }
 function stop(remote=true){
- serial++;clearTimeout(timer)
+ serial++;clearTimeout(timer);clearTimeout(volumeDelay)
  if(source){source.onended=null;source.stop();source=null}
  const botStop=current&&!previewing&&destination&&remote
+ const playbackId=discordClip?.id
+ paused=false;pausePending=false;discordClip=null
  current=null;previewing=false;status();idleCheck()
- if(botStop)return api('voice/stop',{})
+ if(botStop)return api('voice/stop',{playbackId})
 }
 async function play(a,preview=false){
  if(leaving)return toast('Wait for JohnBoard to leave voice.')
@@ -176,7 +192,9 @@ async function play(a,preview=false){
  if(waitingForHost())return toast('Reconnecting. Try again when the channel is ready.')
  if(!preview&&!destination)return openVoice()
  if(preview&&current&&!previewing)return toast('Stop the Discord clip before previewing.')
- stop(false);const n=serial;current=a.id;previewing=preview;status()
+ // Release a paused clip even if the next Play fails. Stop is scoped to
+ // that clip, so a delayed request cannot stop its replacement.
+ stop(paused||pausePending);const n=serial;current=a.id;previewing=preview;status()
  try{
  if(!preview){await playDiscord(a,n);if(n!==serial)return}else{
  ctx??=new AudioContext();await ctx.resume()
@@ -185,14 +203,34 @@ async function play(a,preview=false){
  const buf=ctx.createBuffer(1,raw.length,24000)
  buf.copyToChannel(Float32Array.from(raw,v=>v/32768),0)
  source=ctx.createBufferSource();const gain=ctx.createGain();gain.gain.value=.55
- source.buffer=buf;source.connect(gain).connect(ctx.destination);source.onended=()=>stop(false);source.start()
+ source.buffer=buf;source.connect(gain).connect(ctx.destination);source.onended=()=>stop(false);source.start();status()
  }
+ }catch(e){if(n===serial){stop(false);throw e}}
  if(data.offline)return
  await api('update/'+a.id,{recent:true});a.recent=Date.now()
  if(view===2||sort.selectedIndex===3)render()
- }catch(e){if(n===serial){stop(false);throw e}}
 }
-el('stop').onclick=()=>stop()
+el('pause').onclick=async()=>{
+ if(!current||pausePending||el('pause').disabled)return
+ if(!previewing&&!discordClip?.id)return toast('Update JohnBoard Host to v1.7 to pause. Press Esc to stop.')
+ const n=serial,next=!paused
+ pausePending=true;status()
+ try{
+  if(previewing){
+   // Only private playback uses this context. Imports have their own decoder.
+   if(next)await ctx.suspend()
+   else await ctx.resume()
+   if(n===serial)paused=next
+  }else await pauseDiscord(next,n)
+ }catch(e){
+  if(n===serial){
+   if(e.status===410)stop(false)
+   toast(e.message)
+  }
+ }finally{
+  if(n===serial){pausePending=false;status();idleCheck()}
+ }
+}
 function volumeDisplay(){
  const mute=el('mute')
  mute.innerHTML=icon(+volume.value?'volume-2':'volume-x')+'<b>'+(+volume.value?'Mute':'Unmute')+'</b>'
@@ -208,7 +246,7 @@ try{savedVolume=localStorage.getItem('johnboard-volume')}catch{}
 if(savedVolume!==null&&/^([0-9]{1,2}|100)$/.test(savedVolume))volume.value=savedVolume
 volumeDisplay()
 volume.oninput=()=>{
- if(destination&&!waitingForHost()){clearTimeout(volumeDelay);volumeDelay=setTimeout(()=>api('voice/volume',{volume:volume.value/100}),80)}
+ if(destination&&!waitingForHost()){clearTimeout(volumeDelay);volumeDelay=setTimeout(()=>api('voice/volume',{volume:volume.value/100,playbackId:discordClip?.id}),80)}
  volumeDisplay();draw()
  try{localStorage.setItem('johnboard-volume',volume.value)}catch{}
 }
@@ -489,7 +527,7 @@ function scheduleRefresh(delay){
  refreshTimer=setTimeout(async()=>{
   const target=destination,epoch=callEpoch
   try{
-   if(!document.hidden&&!dlg.open&&(!current||target)&&!pendingPlay&&!loading&&!leaving&&!importJob){
+   if(!document.hidden&&!dlg.open&&(!current||target)&&!pendingPlay&&!pausePending&&!loading&&!leaving&&!importJob){
     const res=await api(target?'changes?art=1&version='+encodeURIComponent(revision):'changes')
     if(destination!==target)return
     let next
@@ -498,7 +536,7 @@ function scheduleRefresh(delay){
      if(destination!==target)return
      next=changes.version
      updateArtwork(target,changes.artwork)
-     updateCall(target,changes.call,epoch)
+     updateCall(target,changes.call,epoch,changes.playback)
     }else next=await res.text()
     if(destination!==target)return
     if(next!==revision&&!document.hidden&&!dlg.open&&!current&&!loading&&!importJob){
@@ -516,6 +554,7 @@ function scheduleRefresh(delay){
    // Only retry a temporary outage. Revoked access takes effect immediately.
    if(e.unavailable&&reconnect(target))return
    reconnecting=null
+   if(current&&!previewing)stop(false)
    destination=null;voiceStatus();await reload();toast(e.message);openVoice()
   }
   finally{scheduleRefresh()}
@@ -523,9 +562,9 @@ function scheduleRefresh(delay){
 }
 function idleCheck(){
  clearTimeout(idleTimer)
- if(!document.hidden||current||importJob)return
+ if(!document.hidden||(current&&!paused)||pausePending||importJob)return
  idleTimer=setTimeout(()=>{
-  if(document.hidden&&!current&&!dlg.open&&!el('account').disabled&&!importJob){
+  if(document.hidden&&(!current||paused)&&!pausePending&&!dlg.open&&!el('account').disabled&&!importJob){
    if(ctx?.state==='running')ctx.suspend()
    window.chrome?.webview?.postMessage('idle')
   }

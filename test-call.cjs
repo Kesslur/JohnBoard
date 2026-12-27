@@ -6,7 +6,7 @@ const {playback}=require('./host')
 const {encode}=require('./storage')
 const owner='11111',friend='22222'
 
-function fixture(first=owner){
+function fixture(first=owner,realAudio=false){
  const guild={id:'55',name:'Studio',voiceStates:{cache:new Map()}}
  const room={guild,guildId:guild.id,id:'90',name:'Lounge',type:D.ChannelType.GuildVoice,
   joinable:true,speakable:true,permissionsFor:()=>({has:()=>true})}
@@ -26,12 +26,15 @@ function fixture(first=owner){
   },
   createAudioResource(stream){
    stream.destroy()
-   return {volume:{setVolume(value){this.value=value}}}
+   return {playbackDuration:0,volume:{setVolume(value){this.value=value}}}
   },
   createAudioPlayer(){
    const player=Object.assign(new EventEmitter(),{
-    play(resource){this.resource=resource;this.plays=(this.plays||0)+1},
-    stop(){this.resource=null;this.emit(V.AudioPlayerStatus.Idle)}
+    state:{status:V.AudioPlayerStatus.Idle},
+    play(resource){this.state.status=V.AudioPlayerStatus.Playing;this.resource=resource;this.plays=(this.plays||0)+1},
+    pause(){this.state.status=V.AudioPlayerStatus.Paused;return true},
+    unpause(){this.state.status=V.AudioPlayerStatus.Playing;return true},
+    stop(){this.resource=null;this.state.status=V.AudioPlayerStatus.Idle;this.emit(V.AudioPlayerStatus.Idle)}
    })
    players.push(player)
    return player
@@ -41,8 +44,17 @@ function fixture(first=owner){
    return target
   }
  }
+ if(realAudio){
+  voice.createAudioResource=V.createAudioResource
+  voice.createAudioPlayer=()=>{
+   const player=V.createAudioPlayer({behaviors:{noSubscriber:V.NoSubscriberBehavior.Play}})
+   players.push(player)
+   return player
+  }
+  voice.entersState=(target,status,timeout)=>status===V.VoiceConnectionStatus.Ready?target:V.entersState(target,status,timeout)
+ }
  const handle=playback(bot,voice)
- const audio=encode(Buffer.alloc(4800)).toString('base64')
+ const audio=encode(Buffer.alloc(realAudio?48000:4800)).toString('base64')
  function move(id,channel=room,extra={}){
   const old=guild.voiceStates.cache.get(id)
   const state={guild,id,channel,channelId:channel?.id??null,...extra}
@@ -61,6 +73,67 @@ module.exports=fixture
 if(require.main===module){
  const test=require('node:test')
  function clock(t){t.mock.timers.enable({apis:['Date','setTimeout'],now:Date.now()});return t.mock.timers}
+ test('Pause preserves the same audio and only its player can resume it',async t=>{
+  const time=clock(t)
+  const {handle,play,players,calls,room,move,state}=fixture()
+  const device={device:'desktop'},other={device:'other'}
+  const {call,playback}=await play(owner,device)
+  const control=(op,uid=owner,session=device,id=playback.id)=>handle(uid,{op,channel:room.id,playbackId:id,artwork:true},session)
+  const resource=players[0].resource
+  resource.playbackDuration=40
+  assert.equal((await control('pause',friend)).error,'clipChanged')
+  assert.equal((await control('pause',owner,other)).error,'clipChanged')
+  assert.equal((await control('catalog',owner,other)).playback,null)
+  const frozen={id:playback.id,paused:true,remainingMs:60}
+  assert.deepEqual((await control('pause')).playback,frozen)
+  time.tick(86400000)
+  assert.deepEqual((await control('pause')).playback,frozen)
+  assert.deepEqual((await control('catalog',owner,{...device})).playback,frozen)
+  move(owner,room,{selfDeaf:true})
+  assert.equal((await control('resume')).error,'deafened')
+  move(owner,room,{selfMute:true})
+  assert.deepEqual((await control('resume',owner,{...device})).playback,{...frozen,paused:false})
+  assert.equal(players[0].resource,resource)
+  assert.equal(players[0].plays,1)
+  await control('pause')
+  const next=await play(owner,device)
+  assert.notEqual(next.playback.id,playback.id)
+  assert.equal((await control('resume')).error,'clipChanged')
+  await control('stop')
+  assert.equal((await control('catalog')).playback.id,next.playback.id)
+  await play(friend,other)
+  assert.equal((await control('catalog')).playback,null)
+  assert.equal((await control('pause',owner,device,next.playback.id)).error,'clipChanged')
+  assert.equal(calls.length,1)
+  assert.deepEqual(await state(),call)
+  move(owner,null)
+  assert(handle.idle())
+ })
+ test('Real Discord player freezes past the end time, resumes and finishes without rejoining',async t=>{
+  const wait=require('node:timers/promises').setTimeout
+  const {handle,play,players,calls,room,move,state}=fixture(owner,true)
+  t.after(()=>move(owner,null))
+  const device={}
+  const {playback,call}=await play(owner,device)
+  const control=op=>handle(owner,{op,channel:room.id,playbackId:playback.id},device)
+  const player=players[0],resource=player.state.resource
+  for(let i=0;i<100&&resource.playbackDuration<60;i++)await wait(20)
+  const paused=await control('pause')
+  assert(paused.playback.paused)
+  const position=resource.playbackDuration
+  assert(position>=60&&position<1000)
+  assert.equal(paused.playback.remainingMs,1000-position)
+  await wait(1100)
+  assert.equal(player.state.status,V.AudioPlayerStatus.Paused)
+  assert.equal(resource.playbackDuration,position)
+  assert.equal((await control('resume')).playback.paused,false)
+  assert.equal(player.state.resource,resource)
+  await V.entersState(player,V.AudioPlayerStatus.Idle,3000)
+  assert.equal(resource.playbackDuration,1000)
+  assert.equal((await control('resume')).error,'clipChanged')
+  assert.equal(calls.length,1)
+  assert.deepEqual(await state(),call)
+ })
  test('Silence, Stop, self mute, deafen and a different player never transfer the call',async t=>{
   const time=clock(t)
   const {bot,room,calls,players,move,handle,play,state,leave}=fixture()

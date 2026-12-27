@@ -32,6 +32,7 @@ art = {}
 changes = []
 restart = []
 plays = []
+playback = {}
 call = dict(connected=False)
 leaves = []
 
@@ -42,7 +43,8 @@ def intercept(route):
     if route.request.url.startswith(url + '/'):
         if path == '/api/list':
             return route.fulfill(json=dict(owner='1', board=room['id'] if uri.query else '1', boards=[],
-                                           name='Avery', items=items, version='1', call=call if uri.query else None))
+                                           name='Avery', items=items, version='1', call=call if uri.query else None,
+                                           playback=playback or None))
         if path == '/api/voice/connect':
             info=dict(id='1', channels=[room])
             if room['guild']=='55':
@@ -52,13 +54,23 @@ def intercept(route):
             changes.append(uri.query)
             if restart:
                 return route.fulfill(status=restart.pop(), body='Host unavailable')
-            return route.fulfill(json=dict(version='1', artwork=art.get('latest'), call=call))
+            return route.fulfill(json=dict(version='1', artwork=art.get('latest'), call=call, playback=playback or None))
         if path.startswith('/api/voice/play/'):
             plays.append(path)
             call.update(connected=True, leaveId='test-call')
-            return route.fulfill(json=dict(call=call))
+            playback.update(id=f'test-clip-{len(plays)}',paused=False,remainingMs=4900)
+            return route.fulfill(json=dict(call=call,playback=playback))
+        if path in ('/api/voice/pause', '/api/voice/resume'):
+            assert route.request.post_data_json == dict(channel=room['id'],playbackId=playback['id'])
+            playback.update(paused=path.endswith('/pause'),remainingMs=3200)
+            return route.fulfill(json=dict(playback=playback))
+        if path == '/api/voice/stop':
+            assert route.request.post_data_json == dict(playbackId=playback['id'])
+            playback.clear()
+            return route.fulfill(body='OK')
         if path == '/api/voice/leave':
             leaves.append(route.request.post_data_json)
+            playback.clear()
             call.clear()
             call.update(connected=False)
             return route.fulfill(json=dict(left=True, call=call))
@@ -79,7 +91,7 @@ def check_layout(page, scrolled=False):
     layout = page.evaluate("""scrolled => {
       const box = selector => document.querySelector(selector).getBoundingClientRect()
       const hasLeave = !document.getElementById('leaveVoice').hidden
-      const selectors = ['#status','#stop','#mute','#volume','#voice',...(hasLeave?['#leaveVoice']:[])]
+      const selectors = ['#status','#pause','#mute','#volume','#voice',...(hasLeave?['#leaveVoice']:[])]
       const controls = selectors.map(box)
       const problems = []
       function separate(selectors) {
@@ -96,7 +108,7 @@ def check_layout(page, scrolled=False):
       separate(selectors)
       if (controls.some(r=>r.top<0 || r.bottom>innerHeight))
         problems.push('Player is offscreen')
-      for (const id of ['stop','mute','volume','voice','settings','maximize',...(hasLeave?['leaveVoice']:[])]) {
+      for (const id of ['pause','mute','volume','voice','settings','maximize',...(hasLeave?['leaveVoice']:[])]) {
         const button=document.getElementById(id), p=button.getBoundingClientRect()
         if(!button.contains(document.elementFromPoint(p.x+p.width/2,p.y+p.height/2)))problems.push('Covered button '+id)
       }
@@ -234,13 +246,32 @@ try:
         expect(page.locator('#volume')).to_have_value('69')
         leave = page.locator('#leaveVoice')
         expect(leave).to_be_hidden()
+        pause = page.locator('#pause')
+        expect(pause).to_be_disabled()
+        expect(pause).to_have_css('background-color','rgba(0, 0, 0, 0)')
+        expect(pause.locator('b')).to_have_text('Pause')
         with page.expect_request('**/api/voice/play/**'):
             page.locator('.play').first.click()
         expect(page.locator('#status')).to_contain_text('Sparkle')
         expect(leave).to_be_visible()
         expect(leave.locator('svg')).to_be_visible()
+        expect(pause).to_be_enabled()
+        expect(pause).to_have_css('background-color','rgba(0, 0, 0, 0)')
+        pause.hover()
+        expect(pause).to_have_css('background-color','rgba(255, 255, 255, 0.07)')
+        pause.click()
+        expect(pause.locator('b')).to_have_text('Resume')
+        expect(page.locator('#status')).to_have_text('Paused · Sparkle')
+        page.mouse.move(1,1)
+        expect(pause).to_have_css('background-color','rgba(0, 0, 0, 0)')
+        check_layout(page)
+        page.evaluate('scheduleRefresh(0)')
+        pause.click()
+        expect(pause.locator('b')).to_have_text('Pause')
+        expect(page.locator('#status')).to_have_text('Discord · Sparkle')
+        assert not playback['paused'] and len(plays)==1
         with page.expect_request('**/api/voice/stop*'):
-            page.click('#stop')
+            page.keyboard.press('Escape')
         expect(page.locator('#status')).to_have_text('In voice')
         assert not leaves
         for width, height in [(1320, 830), (780, 540), (666, 490), (570, 600), (390, 844)]:
@@ -279,6 +310,42 @@ try:
         # Ignore catalog data from before Leave, even on the same channel.
         page.evaluate("updateCall(destination,{connected:true,leaveId:'old'},callEpoch-1)")
         expect(leave).to_be_hidden()
+        # The caller retains Leave when another device replaces their paused sound.
+        page.locator('.play').first.click()
+        pause.click()
+        expect(pause.locator('b')).to_have_text('Resume')
+        playback.clear()
+        page.evaluate('scheduleRefresh(0)')
+        expect(pause).to_be_disabled()
+        expect(leave).to_be_visible()
+        expect(page.locator('#status')).to_have_text('In voice')
+        # A late acknowledgement must never pause a newer clip or reset its end timer.
+        pending = []
+        page.route('**/api/voice/pause*',lambda route: pending.append(route),times=1)
+        page.locator('.play').first.click()
+        expect(pause).to_be_enabled()
+        late = dict(playback,paused=True)
+        with page.expect_request('**/api/voice/pause*'):
+            pause.click()
+        expect(pause).to_be_disabled()
+        with page.expect_request('**/api/voice/stop*'):
+            page.keyboard.press('Escape')
+        page.locator('.play').nth(1).click()
+        expect(pause).to_be_enabled()
+        with page.expect_response('**/api/voice/pause*'):
+            pending.pop().fulfill(json=dict(playback=late))
+        expect(page.locator('#status')).to_have_text('Discord · Take two')
+        assert page.evaluate('!paused&&!pausePending&&!!timer&&discordClip.id')==playback['id']!=late['id']
+        # If the host paused but the reply was lost, reconcile from the catalog.
+        def missing_reply(route):
+            playback.update(paused=True)
+            route.fulfill(status=503,body='Host unavailable')
+        page.route('**/api/voice/pause*',missing_reply,times=1)
+        pause.click()
+        expect(pause.locator('b')).to_have_text('Resume',timeout=2000)
+        expect(pause).to_be_enabled()
+        with page.expect_request('**/api/voice/stop*'):
+            page.keyboard.press('Escape')
         # Losing the call must clear an active clip before the local timer ends.
         page.locator('.play').first.click()
         expect(leave).to_be_visible()
