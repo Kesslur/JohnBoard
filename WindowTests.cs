@@ -277,8 +277,12 @@ partial class JohnBoard {
    if(phase=="dragOver")await WaitJS("document.getElementById('add').classList.contains('dragging')");
   }
   await WaitJS("!importJob && document.querySelector('article .clip b')?.textContent==='Native drop' && !dlg.open");
+  await core.ExecuteScriptAsync("document.querySelector('article .more').click(); el('newTag').click(); el('tags').value='Arcade'; el('submit').click()");
+  await WaitJS("!dlg.open && document.querySelector('article small').textContent.includes('Arcade')");
   await core.ExecuteScriptAsync("document.getElementById('add').click()");
-  await WaitJS("dlg.open && document.getElementById('files').multiple && document.getElementById('tags')");
+  await WaitJS("dlg.open && el('files').multiple && el('tagEntry').hidden && el('tagChoices').textContent==='Arcade'");
+  await core.ExecuteScriptAsync("el('tagChoices').firstElementChild.click()");
+  await WaitJS("dlg.open && el('tagEntry').hidden && el('tagChoices').firstElementChild.getAttribute('aria-pressed')==='true'");
   await core.ExecuteScriptAsync("document.getElementById('cancel').click()");
  }
  async Task WaitJS(string script){

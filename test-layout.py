@@ -193,6 +193,35 @@ def check_untagged(page):
     page.evaluate('reload()')
 
 
+def check_tag_editor(page):
+    original = items[:]
+    labels = ['ArCaDe', 'game night', 'a' * 200, '<b>bonus</b>'] + [f'Take {i}' for i in range(60)]
+    items[:] = [dict(original[i], tags=label) for i, label in enumerate(labels)]
+    page.evaluate('reload()')
+    page.locator('.more').first.click()
+    expect(page.locator('#tagChoices [aria-pressed=true]')).to_have_text('Arcade')
+    expect(page.locator('#tagChoices b')).to_have_count(0)
+    expect(page.locator('#tagChoices button')).to_have_count(len(labels))
+    for w, h in [(320, 490), (390, 540), (950, 540), (1100, 720)]:
+        page.set_viewport_size(dict(width=w, height=h))
+        expect(page.locator('#submit')).to_be_in_viewport(ratio=1)
+        assert page.evaluate("dlg.scrollWidth<=dlg.clientWidth && el('body').scrollWidth<=el('body').clientWidth")
+    page.click('#tagChoices [title="' + 'A' + 'a' * 199 + '"]')
+    expect(page.locator('#tagError')).to_contain_text('200 characters')
+    expect(page.locator('#tagChoices [aria-pressed=true]')).to_have_count(1)
+    page.click('#newTag')
+    page.fill('#tags', 'b' * 200)
+    page.click('#submit')
+    expect(page.locator('#tagError')).to_be_visible()
+    expect(page.locator('#tags')).to_be_focused()
+    page.press('#tags', 'Escape')
+    expect(page.locator('#tags')).to_be_hidden()
+    expect(page.locator('#tagChoices [aria-pressed=true]')).to_have_text('Arcade')
+    page.click('#cancel')
+    items[:] = original
+    page.evaluate('reload()')
+
+
 def check_filters(page):
     rows = page.locator('#grid article')
     expect(page.locator('#filters #nav [data-view]')).to_have_count(3)
@@ -351,6 +380,7 @@ try:
         page.set_viewport_size(dict(width=1100, height=720))
         page.evaluate('scrollTo(0,0)')
         check_untagged(page)
+        check_tag_editor(page)
         check_filters(page)
         page.locator('#volume').focus()
         page.keyboard.press('ArrowLeft')

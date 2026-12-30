@@ -16,7 +16,7 @@ def clip(name, polarity=1, extra=False):
     buf = io.BytesIO()
     with wave.open(buf, 'wb') as output:
         output.setparams((1, 2, 44100, 0, 'NONE', 'NONE'))
-        output.writeframes(b''.join(struct.pack('<h', polarity * (8500 if i % 101 == 0 else 0))
+        output.writeframes(b''.join(struct.pack('<h', polarity * (6000 if i % 101 == 0 else 0))
                                     for i in range(15000)))
     audio = buf.getvalue()
     if extra:
@@ -31,6 +31,7 @@ def upload(page, files, name='', tags=''):
     if name:
         page.fill('#name', name)
     if tags:
+        page.click('#newTag')
         page.fill('#tags', tags)
     page.click('#submit')
     page.wait_for_function("!dlg.open || !!document.querySelector('#importReport')")
@@ -72,6 +73,42 @@ def login(page):
     page.wait_for_selector('[data-room]')
     page.click('[data-room]')
     page.wait_for_function("data.board==='88' && !dlg.open")
+
+
+def check_tag_picker(page):
+    shared = page.locator('article:has-text("Shared take")')
+    pressed = page.locator('#tagChoices [aria-pressed=true]')
+    page.click('#untagged')
+    shared.locator('.more').click()
+    expect(page.locator('#tags')).to_be_hidden()
+    expect(page.locator('#tagChoices button')).to_have_text(['Arcade', 'Game night', 'Music'])
+    expect(pressed).to_have_count(0)
+    page.click('#tagChoices [title="Arcade"]')
+    page.press('#tagChoices [title="Game night"]', 'Space')
+    expect(pressed).to_have_count(2)
+    page.click('#submit')
+    expect(shared).to_have_count(0)
+    page.click('#untagged')
+    expect(shared).to_contain_text('Arcade · Game night')
+    shared.locator('.more').click()
+    expect(pressed).to_have_text(['Arcade', 'Game night'])
+    page.click('#clearTags')
+    expect(pressed).to_have_count(0)
+    page.click('#cancel')
+    shared.locator('.more').click()
+    expect(pressed).to_have_count(2)
+    page.click('#tagChoices [title="Arcade"]')
+    page.click('#newTag')
+    page.fill('#tags', 'GAME NIGHT,  Music, New take, new TAKE')
+    page.click('#addTag')
+    expect(pressed).to_have_text(['Game night', 'Music', 'New take'])
+    page.click('#submit')
+    expect(shared).to_contain_text('Game night · Music · New take')
+    shared.locator('.more').click()
+    page.click('#clearTags')
+    page.click('#submit')
+    expect(shared.locator('small')).not_to_contain_text('Game night')
+    expect(page.locator('#tagList [title="New take"]')).to_have_count(0)
 
 
 server = subprocess.Popen([str(Path('node.exe').resolve()), '-r', './mock.cjs', 'server.js'],
@@ -129,7 +166,9 @@ try:
         expect(page.locator('#untagged em')).to_have_text('3')
         expect(page.locator('article')).to_have_count(3)
         page.click('#add')
-        expect(page.locator('#tags')).to_have_value('')
+        expect(page.locator('#tags')).to_be_hidden()
+        expect(page.locator('#tagChoices [aria-pressed=true]')).to_have_count(0)
+        expect(page.locator('#tagChoices button')).to_have_text(['Keep this'])
         page.click('#cancel')
         page.click('#untagged')
         expect(page.locator('article')).to_have_count(4)
@@ -141,7 +180,8 @@ try:
         assert not page.locator('.playing').count()
         page.locator('#add').press('Enter')
         expect(page.locator('#name')).to_be_visible()
-        expect(page.locator('#tags')).to_be_visible()
+        expect(page.locator('#tags')).to_be_hidden()
+        expect(page.locator('#newTag')).to_be_visible()
         page.click('#cancel')
         large = dict(name='Large.wav', buffer=bytes(15000001))
         buf = io.BytesIO()
@@ -157,10 +197,23 @@ try:
         drop(page, [clip('Offline.wav', -3)], target='#uploadTarget')
         assert page.evaluate('data.items.length') == 5
         page.evaluate("data.offline=false;status()")
+        # A click opens the picker with the current real filters selected.
+        # Every file in the batch receives that selection. A drop still has no tags.
+        page.click('#tagList [title="Keep this"]')
+        page.click('#add')
+        expect(page.locator('#tagChoices [aria-pressed=true]')).to_have_text('Keep this')
+        page.set_input_files('#files', [clip('One.wav', 4), clip('Two.wav', 5)])
+        page.click('#newTag')
+        page.fill('#tags', 'Batch')
+        page.click('#submit')
+        expect(page.locator('#toast')).to_have_text('2 sounds added.')
+        page.click('#tagList [title="Batch"]')
+        expect(page.locator('article')).to_have_count(2)
+        expect(page.locator('article small')).to_contain_text(['Keep this · Batch'] * 2)
         page.route('**/api/voice/connect', lambda r: r.fulfill(json=dict(
             id='1', channels=[dict(id='88', guild='55', server='Example', channel='Lounge', name='Example / Lounge')])))
         login(page)
-        upload(page, [original, copy])
+        upload(page, [original, copy], tags='Arcade, Game Night, Music')
         expect(page.locator('.importCounts')).to_have_text('1 added · 1 duplicate skipped')
         page.click('#cancel')
         upload(page, [other])
@@ -182,6 +235,7 @@ try:
         drop(page, [clip('Reupload.wav', 2, extra=True)])
         expect(page.locator('.importCounts')).to_have_text('0 added · 1 duplicate skipped')
         page.click('#cancel')
+        check_tag_picker(page)
         # Pause a real read until the test cancels it or switches libraries.
         page.evaluate("""() => {
           const read=File.prototype.arrayBuffer
@@ -207,7 +261,7 @@ try:
         expect(page.locator('article')).to_have_count(3)
         assert not errors, errors
         browser.close()
-        print('Picker, file drops, metadata, hidden matches, mixed batches, server and legacy checks passed.')
+        print('Tag selection, editing, batch imports, file drops, hidden matches, server and legacy checks passed.')
 finally:
     server.terminate()
     server.wait()

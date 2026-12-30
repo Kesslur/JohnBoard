@@ -43,7 +43,10 @@ with sync_playwright() as pw:
    w.setparams((1,2,24000,0,'NONE','NONE'))
    w.writeframes(open('starter/1.pcm','rb').read())
   page.set_input_files('#files',dict(name='Test.wav',mimeType='audio/wav',buffer=buf.getvalue()))
+  page.click('#newTag')
   page.fill('#tags','testing, example')
+  page.press('#tags','Enter')
+  assert page.locator('#tagChoices [aria-pressed=true]').count()==2
   page.click('#submit')
   page.wait_for_selector('article:has-text("Test")')
   page.locator('.more').first.click()
@@ -124,6 +127,8 @@ with sync_playwright() as pw:
   page.click('#untagged')
   assert page.locator('#untagged em').inner_text()=='1'
   page.click('.more')
+  assert page.locator('#tagChoices button').count()==0
+  page.click('#newTag')
   page.fill('#tags','music')
   page.click('#submit')
   page.wait_for_selector('#empty:has-text("No untagged sounds")')
@@ -131,8 +136,8 @@ with sync_playwright() as pw:
   assert page.locator('#untagged').get_attribute('aria-pressed')=='true'
   page.click('#untagged')
   page.click('.more')
-  assert page.input_value('#tags')=='music'
-  page.fill('#tags','')
+  assert page.locator('#tagChoices [aria-pressed=true]').inner_text()=='Music'
+  page.click('#tagChoices [title="Music"]')
   page.click('#submit')
   page.wait_for_selector('#untagged em:has-text("1")')
   page.click('[data-fav]')

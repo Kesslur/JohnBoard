@@ -52,7 +52,16 @@ async function api(path,obj,method='POST',signal){
  if(!r.ok)throw Object.assign(Error(await r.text()),{unavailable:r.status===503,status:r.status})
  return r
 }
-const split=t=>[...new Set((t??'').split(',').map(a=>a.trim().toLowerCase()).filter(Boolean))]
+// Match tags case-insensitively, but keep the original spelling when saving.
+function parseTags(text){
+ const values=new Map()
+ for(const part of (text??'').split(',')){
+  const value=part.trim(),key=value.toLowerCase()
+  if(value&&!values.has(key))values.set(key,value)
+ }
+ return values
+}
+const split=text=>[...parseTags(text).keys()]
 // Empty entries are never real tags. The filter also leaves the upload field blank.
 const UNTAGGED=''
 function toggleTag(list,tag){
@@ -326,7 +335,10 @@ function modal(name,html,label,fn,extra=''){
  e.preventDefault();if(!fn)return
  const btn=el('submit');if(btn.disabled)return
  btn.disabled=true
- try{await fn();if(btn.isConnected)dlg.close()}finally{btn.disabled=false}
+ try{
+  const close=await fn()
+  if(close!==false&&btn.isConnected)dlg.close()
+ }finally{btn.disabled=false}
  }
  if(!dlg.open){
   if(document.documentElement.classList.contains('desktop')){
@@ -354,11 +366,103 @@ el('filter').onclick=()=>{
  }
  el('clear').onclick=()=>update([])
 }
-const fields=(name,tags)=>'<label>Sound name<input id=name maxlength=60 value="'+esc(name)+'" placeholder="Use filename"></label><label>Tags, separated by commas<input maxlength=200 id=tags value="'+esc(tags??'')+'" placeholder="Gaming, Reactions"></label>'
+const fields=name=>'<label>Sound name<input id=name maxlength=60 value="'+esc(name)+'" placeholder="Use filename"></label>'+
+ '<div id=tagPicker role=group aria-labelledby=tagLabel>'+
+  '<div class=tagHeading><span id=tagLabel>Tags</span><span id=tagCount role=status></span>'+
+   '<button type=button id=clearTags hidden>Clear</button>'+
+   '<button type=button id=newTag aria-controls=tagEntry aria-expanded=false>New tag</button></div>'+
+  '<div id=tagEntry hidden><input id=tags autocomplete=off aria-label="New tags, separated by commas" placeholder="Gaming, Reactions">'+
+   '<button type=button id=addTag>Add</button></div>'+
+  '<div id=tagChoices></div><div id=tagError role=alert></div>'+
+ '</div>'
+function tagPicker(initial){
+ const choices=el('tagChoices'),input=el('tags'),error=el('tagError')
+ const create=el('newTag'),entry=el('tagEntry'),clear=el('clearTags')
+ const options=new Map()
+ let chosen=new Map()
+ function addOption(key,value){
+  if(options.has(key))return
+  const button=document.createElement('button')
+  button.type='button'
+  button.textContent=button.title=title(key)
+  button.setAttribute('aria-pressed','false')
+  button.onclick=()=>{
+   const next=new Map(chosen)
+   if(next.has(key))next.delete(key)
+   else next.set(key,value)
+   update(next)
+  }
+  choices.append(button)
+  options.set(key,button)
+ }
+ function serialize(values){
+  const names=[...values.values()],text=names.join(', ')
+  return text.length<=200?text:names.join(',')
+ }
+ function update(next){
+  if(serialize(next).length>200){
+   error.textContent='Tags can use up to 200 characters in total.'
+   return false
+  }
+  for(const key of chosen.keys())if(!next.has(key))options.get(key).setAttribute('aria-pressed','false')
+  for(const [key,value] of next){
+   addOption(key,value)
+   options.get(key).setAttribute('aria-pressed','true')
+  }
+  chosen=next
+  error.textContent=''
+  el('tagCount').textContent=chosen.size?chosen.size+' selected':''
+  clear.hidden=!chosen.size
+  return true
+ }
+ function showEntry(open){
+  entry.hidden=!open
+  create.setAttribute('aria-expanded',String(open))
+  create.textContent=open?'Cancel':'New tag'
+  input.value=error.textContent=''
+  if(open)input.focus()
+  else create.focus()
+ }
+ function addTyped(){
+  const additions=parseTags(input.value),next=new Map(chosen)
+  for(const [key,value] of additions)if(!next.has(key))next.set(key,value)
+  if(!update(next)){input.focus();return false}
+  showEntry(false)
+  options.get([...additions.keys()].pop())?.focus()
+  return true
+ }
+ // Keep current tags visible first. Toggling a button never moves its neighbors.
+ update(parseTags(initial))
+ const original=serialize(chosen)
+ for(const key of tags)addOption(key,key)
+ clear.onclick=()=>{update(new Map());showEntry(false)}
+ create.onclick=()=>showEntry(entry.hidden)
+ el('addTag').onclick=addTyped
+ input.oninput=()=>{error.textContent=''}
+ input.onkeydown=e=>{
+  if(e.isComposing||!['Enter','Escape'].includes(e.key))return
+  e.preventDefault();e.stopPropagation()
+  if(e.key==='Enter')addTyped()
+  else showEntry(false)
+ }
+ // Save and Import also accept a new tag before the user has pressed Add.
+ return ()=>{
+  if(!entry.hidden&&!addTyped())return null
+  const text=serialize(chosen)
+  // Renaming alone should preserve existing capitalization and spacing.
+  return text===original&&initial?.length<=200?initial:text
+ }
+}
 function edit(a){
  if(data.offline||waitingForHost())return toast('Editing requires a connection.')
  if(!a.editable)return toast('Only the uploader can edit this clip.')
- modal('Edit sound',fields(a.name,a.tags),'Save',async()=>{await api('update/'+a.id,{name:el('name').value,tags:el('tags').value});await reload()},'<button type=button id=remove class=danger>Delete</button>')
+ modal('Edit sound',fields(a.name),'Save',async()=>{
+  const tags=readTags()
+  if(tags===null)return false
+  await api('update/'+a.id,{name:el('name').value,tags})
+  await reload()
+ },'<button type=button id=remove class=danger>Delete</button>')
+ const readTags=tagPicker(a.tags)
  if(!destination&&!guild&&data.boards.length){
   el('body').insertAdjacentHTML('beforeend','<label>Copy saved sound to a board<select id=target>'+data.boards.map(b=>'<option value="'+b.id+'">'+esc(b.name)+'</option>').join('')+'</select></label><button type=button id=share>Share copy</button>')
   el('share').onclick=async()=>{await api('share/'+a.id,{board:el('target').value});dlg.close();toast('Copied to shared board')}
@@ -415,7 +519,7 @@ async function importFiles(files,{name='',tags='',progress=null}={}){
  let added=0
  try{
   if(progress){
-   for(const input of el('body').querySelectorAll('input'))input.disabled=true
+   for(const input of el('body').querySelectorAll('input,button'))input.disabled=true
    el('cancel').textContent='Cancel'
   }else{
    add.hidden=true
@@ -468,10 +572,12 @@ el('cancelDrop').onclick=()=>{
 add.onclick=()=>{
  modal(destination?'Upload to '+destination.server:guild?'Add to '+el('board').selectedOptions[0].textContent:'Add sounds',
   '<label>Audio files · up to 30 seconds and 15 MB each<input required id=files type=file accept="audio/*" multiple></label>'+
-  fields('',selected.join(', '))+'<div id=progress role=status>Matching audio is skipped, even if you rename the file.</div>','Import',()=>{
-   const files=[...el('files').files]
-   return importFiles(files,{name:files.length===1?el('name').value.trim():'',tags:el('tags').value,progress:el('progress')})
+  fields('')+'<div id=progress role=status>Matching audio is skipped, even if you rename the file.</div>','Import',()=>{
+   const files=[...el('files').files],tags=readTags()
+   if(tags===null)return false
+   return importFiles(files,{name:files.length===1?el('name').value.trim():'',tags,progress:el('progress')})
   })
+ const readTags=tagPicker(selected.join(', '))
  el('files').onchange=()=>el('name').disabled=el('files').files.length>1
 }
 let dragReset

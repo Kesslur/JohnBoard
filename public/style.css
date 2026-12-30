@@ -287,6 +287,34 @@ dialog input,#target{display:block;padding:11px;width:100%;margin:6px 0 13px;bac
 dialog button{background:var(--control)}
 #body button{margin:3px}
 #body [data-index]{max-width:100%;overflow:hidden;text-overflow:ellipsis;display:inline-block}
+/* Keep the form actions in view even when a library has many tags. */
+dialog:has(#tagPicker){max-height:calc(100dvh - var(--dialog-top,0px) - 16px)}
+html.prompt dialog:has(#tagPicker){--dialog-top:var(--content-top)}
+#form:has(#tagPicker){display:flex;flex-direction:column;max-height:min(590px,calc(100dvh - var(--dialog-top,0px) - 62px))}
+#body:has(#tagPicker){overflow:auto;margin:-4px;padding:4px;scroll-padding:4px}
+#tagPicker{margin-bottom:13px}
+#tagPicker:has(+#error:empty:last-child){margin-bottom:0}
+#body #tagPicker button{margin:0}
+.tagHeading,#tagEntry{display:flex;align-items:center;gap:8px}
+.tagHeading{margin-bottom:6px;min-height:30px}
+#tagCount{font-size:12px;color:var(--muted);margin-right:auto}
+#body .tagHeading button{background:none;font-size:13px;color:var(--accent);min-height:30px;padding:4px 6px;gap:5px}
+#body .tagHeading button:hover{background:var(--subtle);color:var(--ink)}
+#body #clearTags{color:var(--muted)}
+#newTag[aria-expanded=false]::before{content:"";width:12px;height:12px;
+  background:linear-gradient(currentColor,currentColor) center/100% 1.5px no-repeat,
+             linear-gradient(currentColor,currentColor) center/1.5px 100% no-repeat}
+#tagEntry{margin:3px 0 10px}
+#tagEntry input{margin:0;padding:9px 11px}
+#addTag{color:var(--accent);min-height:39px}
+#tagChoices{display:flex;flex-wrap:wrap;gap:6px;padding:3px;margin:0 -3px}
+#tagChoices:empty{padding:0}
+#tagChoices:empty::before{content:"No saved tags yet.";font-size:13px;color:var(--muted);padding:0 3px}
+#tagEntry:not([hidden])+#tagChoices:empty{display:none}
+#tagChoices button{max-width:100%;display:inline-block;overflow:hidden;text-overflow:ellipsis}
+#tagChoices button[aria-pressed=true]{box-shadow:inset 0 0 0 1px #ad9aff99}
+#tagChoices button[aria-pressed=true]:hover{background:#473e68;color:#dfd9ff}
+#tagError:not(:empty){position:sticky;bottom:0;background:var(--surface);padding:7px 0;color:#ffa4ab;font-size:13px}
 #actions{display:flex;justify-content:flex-end;margin-top:18px;gap:7px}
 #progress{color:var(--muted);font-size:13px}
 .importCounts{color:var(--muted);font-size:13px;margin-top:-8px}
@@ -453,6 +481,8 @@ dialog:has(#voiceWait) #cancel{top:23px}
  .clip small{font-size:12px}
 }
 @media(max-width:389px){
+ #body .tagHeading button{padding:3px}
+ .tagHeading{gap:5px}
  .filterLine:last-child{gap:4px}
  #filter,#untagged{padding-inline:4px}
  #filter svg,#untagged svg{display:none}
