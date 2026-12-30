@@ -4,12 +4,14 @@ const service=false
 if(HOST!=='127.0.0.1')throw Error('Local mode requires loopback')
 const secure=BASE_URL.startsWith('https:'),auth=!!CLIENT_ID,redirect=BASE_URL+'/callback'
 const db=new DatabaseSync(process.env.DB||'library.db')
-db.exec(`pragma journal_mode=WAL;
+db.exec(`pragma journal_mode=WAL;pragma secure_delete=on;pragma busy_timeout=2000;
 create table if not exists sounds(owner text,id text,name text,tags text,icon text,color integer,duration real,wave text,fav integer default 0,recent integer default 0,pcm blob,primary key(owner,id));
 create table if not exists sessions(key text primary key,owner text,name text,expires integer);
-delete from sessions where expires<unixepoch();`)
+create index if not exists session_expiry on sessions(expires);`)
 const q=s=>db.prepare(s)
 const storage=require('./storage'),library=storage.library(db,service)
+const deleting=new Set()
+const live=key=>q('select * from sessions where key=? and expires>unixepoch()').get(key)
 function session(res,owner,name,seconds=2592000){
  const key=id()
  q('insert into sessions values(?,?,?,unixepoch()+?)').run(key,owner,name,seconds)
@@ -20,8 +22,10 @@ app.use((req,res,next)=>{
  if(!['localhost:'+PORT,'127.0.0.1:'+PORT].includes(req.headers.host))return res.sendStatus(403)
  if(req.method!=='GET'&&req.headers.origin!==BASE_URL)return res.sendStatus(403)
  res.set('X-Content-Type-Options','nosniff').set('Referrer-Policy','no-referrer').set('X-Frame-Options','DENY')
+ if(['/login','/callback','/logout'].includes(req.path)||req.path.startsWith('/desktop/'))res.set('Cache-Control','no-store')
  req.key=req.headers.cookie?.match(/(?:^|; )sid=([\w-]+)/)?.[1]||''
- req.user=q('select * from sessions where key=? and expires>unixepoch()').get(req.key)
+ req.user=live(req.key)
+ if(req.user&&deleting.has(req.user.owner))return res.status(409).send('Deletion in progress.')
  next()
 })
 // Retire only unchanged bundled clips. Preserve private uploads and renamed clips.
@@ -58,13 +62,13 @@ function begin(r,s,desktop){
 }
 app.get('/login',(r,s)=>begin(r,s,false))
 app.post('/desktop/login',(r,s)=>begin(r,s,true))
-app.post('/desktop/claim/:state',(r,s)=>{
+app.post('/desktop/claim/:state',async(r,s)=>{
  const flow=pending.get(r.params.state)
  if(!flow||!r.user||flow.key!==r.key)return s.sendStatus(403)
  if(!flow.user&&!flow.error)return s.sendStatus(202)
  pending.delete(r.params.state)
  if(flow.error)return s.status(401).json({reason:flow.error})
- signIn(r,s,flow.user)
+ if(!await signIn(r,s,flow.user))return s.status(409).json({reason:'expired'})
  s.sendStatus(200)
 })
 app.get('/callback',async(r,s)=>{
@@ -75,7 +79,6 @@ app.get('/callback',async(r,s)=>{
  function fail(reason){
   if(!flow)return s.redirect('/?login='+reason)
   flow.error=reason
-  if(desktop)try{fs.writeFileSync(require('path').join(require('path').dirname(process.env.DB),'link-status.txt'),new Date().toISOString()+' '+reason)}catch{}
   return s.type('text').send('JohnBoard could not finish sign-in ('+reason+'). Return to JohnBoard. You do not need to invite the bot again.')
  }
  const code_verifier=flow?.verifier||r.headers.cookie?.match(/(?:^|; )pkce=([A-Za-z0-9_-]{43})(?:;|$)/)?.[1]
@@ -88,46 +91,58 @@ app.get('/callback',async(r,s)=>{
  const token=await fetch('https://discord.com/api/oauth2/token',{signal:AbortSignal.timeout(12000),method:'POST',body:new URLSearchParams({client_id:CLIENT_ID,code_verifier,grant_type:'authorization_code',code,redirect_uri:redirect})}).then(x=>x.json())
  if(!token.access_token)return fail(['invalid_grant','invalid_client','invalid_scope'].includes(token.error)?token.error:step)
  step='profile'
- user=await fetch('https://discord.com/api/users/@me',{signal:AbortSignal.timeout(12000),headers:{Authorization:'Bearer '+token.access_token}}).then(x=>x.json())
- if(!user.id)return fail(step)
+ const profile=await fetch('https://discord.com/api/users/@me',{signal:AbortSignal.timeout(12000),headers:{Authorization:'Bearer '+token.access_token}}).then(x=>x.json())
+ if(!profile.id)return fail(step)
+ user={id:profile.id,name:profile.global_name||profile.username,proof:token.id_token}
  step='signature'
  const {seed,publicKey}=identity.device(code_verifier)
  await identity.verify(token.id_token,publicKey,user.id,CLIENT_ID)
  step='windows-storage'
- user.sealed=await require('./voice').protect(JSON.stringify({seed:seed.toString('base64'),proof:token.id_token}),true)
+ user.sealed=await require('./voice').protect(JSON.stringify({seed:seed.toString('base64')}),true)
  }catch(e){
   const claim=['nonce','iss','aud','exp','iat','sub'].includes(e.claim)?'-'+e.claim:''
   const code=/^ERR_(JWT|JWS|JWKS|JOSE)_[A-Z_]+$/.test(e.code)?'-'+e.code:''
   return fail(e.step||step+code+claim)
  }
+ if(deleting.has(user.id)||r.user&&!live(r.key))return fail('expired')
  if(flow){
+  if(pending.get(state)!==flow||!live(flow.key))return s.sendStatus(410)
   flow.user=user
   return s.send('<body style="background:#191921;color:white;font:18px system-ui;text-align:center;padding:15vh"><h1>Discord authorized</h1>Return to JohnBoard. You can close this tab.</body>')
  }
- signIn(r,s,user)
+ if(!await signIn(r,s,user))return fail('expired')
  s.redirect('/')
 })
-function signIn(r,s,user){
- voice.close()
+async function signIn(r,s,user){
+ if(deleting.has(user.id))return false
+ if(r.user&&!r.user.owner.startsWith('guest-')){
+  await voice.signOut(r.key,r.user.owner)
+  if(!live(r.key)||deleting.has(r.user.owner)||deleting.has(user.id))return false
+ }
  if(r.user)peers.close(r.user.owner)
  if(r.user?.owner.startsWith('guest-')&&!q('select 1 from sounds where owner=?').get(user.id)){
- q('update or ignore jb_rooms set owner=? where owner=?').run(user.id,r.user.owner)
- q('update sounds set owner=? where owner=?').run(user.id,r.user.owner)
- q('delete from sessions where key=?').run(r.key)
+  q('update or ignore jb_rooms set owner=? where owner=?').run(user.id,r.user.owner)
+  q('update sounds set owner=?,author=? where owner=?').run(user.id,user.id,r.user.owner)
  }
- else if(r.user?.owner.startsWith('guest-'))s.cookie('guest',r.key,{httpOnly:true,sameSite:'lax',maxAge:34560000000})
- if(r.user&&!r.user.owner.startsWith('guest-')){
-  voice.forget(r.key)
-  q('delete from sessions where key=?').run(r.key)
- }
- const key=session(s,user.id,user.global_name||user.username)
- voice.save(key,user.id,user.sealed)
-
+ if(r.user?.owner.startsWith('guest-')&&q('select 1 from sounds where owner=? union all select 1 from jb_rooms where owner=? limit 1').get(r.user.owner,r.user.owner))
+  s.cookie('guest',r.key,{httpOnly:true,sameSite:'lax',maxAge:34560000000})
+ else if(r.user)clearSessions(q('delete from sessions where key=? returning key,owner').all(r.key))
+ const key=session(s,user.id,user.name)
+ voice.save(key,user.id,user.sealed,user.proof)
+ return true
 }
-app.post('/logout',(r,s)=>{voice.close();voice.forget(r.key);if(desktop&&lastKey===r.key)remember('');if(r.user)peers.close(r.user.owner);q('delete from sessions where key=?').run(r.key);const guestKey=r.headers.cookie?.match(/(?:^|; )guest=([\w-]+)/)?.[1]
- if(guestKey&&q("select 1 from sessions where key=? and owner like 'guest-%'").get(guestKey))s.cookie('sid',guestKey,{httpOnly:true,sameSite:'lax',maxAge:34560000000})
+function resetCookies(r,s){
+ const guestKey=r.headers.cookie?.match(/(?:^|; )guest=([\w-]+)/)?.[1]
+ if(guestKey&&live(guestKey)?.owner.startsWith('guest-'))s.cookie('sid',guestKey,{httpOnly:true,sameSite:'lax',maxAge:34560000000})
  else s.clearCookie('sid')
- s.clearCookie('guest').sendStatus(200)})
+ s.clearCookie('guest').clearCookie('state').clearCookie('pkce')
+}
+app.post('/logout',async(r,s)=>{
+ if(r.user&&!r.user.owner.startsWith('guest-'))await voice.signOut(r.key,r.user.owner)
+ clearSessions(q('delete from sessions where key=? returning key,owner').all(r.key))
+ resetCookies(r,s)
+ s.sendStatus(200)
+})
 app.use('/api',(r,s,next)=>{
  s.set('Cache-Control','no-store')
  if(!r.user){
@@ -144,13 +159,81 @@ app.use('/api',(r,s,next)=>{
  if(r.method!=='GET'&&r.headers['x-library']!==r.uid)return s.sendStatus(409)
  next()
 })
+// Recheck the session after reading request bodies. A slow upload or edit
+// that started before deletion must not recreate erased account data.
+app.use('/api/voice',express.json({limit:'2kb'}))
+app.use('/api',express.raw({limit:1440000}),express.json(),(r,s,next)=>{
+ r.active=()=>!deleting.has(r.uid)&&live(r.key)?.owner===r.uid
+ if(!r.active())return s.sendStatus(401)
+ next()
+})
+app.post('/api/privacy/delete',deleteData)
 const voice=require('./voice').install({app,db,q,get})
 const peers=require('./peers').install({app,db,q,library,voice})
 // Only resume a live desktop session. The marker contains no credentials.
 const desktop=process.env.JB_DESKTOP==='1'
 const marker=require('path').join(require('path').dirname(process.env.DB||'library.db'),'sync.active')
-db.exec('create table if not exists jb_background(slot integer primary key,session text)')
+db.exec(`create table if not exists jb_background(slot integer primary key,session text);
+create trigger if not exists retire_session after delete on sessions begin
+ delete from voice_sessions where session=old.key;
+ delete from jb_background where session=old.key;
+end;
+delete from voice_sessions where not exists(select 1 from sessions where key=session);
+delete from jb_background where not exists(select 1 from sessions where key=session);`)
 let seenKey=null,lastKey=''
+function clearSessions(rows){
+ if(!rows.length)return
+ for(const {key,owner} of rows){
+  voice.discard(key)
+  for(const [state,flow] of pending)if(flow.key===key)pending.delete(state)
+  if(!q('select 1 from sessions where owner=? and expires>unixepoch()').get(owner))peers.close(owner)
+  if(lastKey===key)remember('')
+ }
+ storage.checkpoint(db)
+}
+function sweepSessions(){
+ try{clearSessions(q('delete from sessions where expires<=unixepoch() returning key,owner').all())}
+ catch{console.error('Session cleanup will retry in one minute.')}
+}
+sweepSessions()
+storage.checkpoint(db)
+setInterval(sweepSessions,60000).unref()
+if(desktop&&process.env.DB&&process.env.DB!==':memory:'){
+ // Retire the old, unused sign-in diagnostic alongside this app's database.
+ try{fs.unlinkSync(require('path').join(require('path').dirname(process.env.DB),'link-status.txt'))}catch{}
+}
+async function deleteData(r,s){
+ const uid=r.uid,guest=uid.startsWith('guest-'),scope=r.body?.scope
+ if(r.body?.confirm!=='delete-my-data'||!(guest?scope==='guest':['all','local'].includes(scope))||r.query.room||r.query.guild)
+  return s.status(400).send('Confirm which data to delete.')
+ if(deleting.has(uid))return s.status(409).send('Deletion in progress.')
+ deleting.add(uid)
+ let confirmed=false
+ try{
+  if(scope==='all'){
+   const reply=await voice.deleteData(r.key,uid).catch(()=>null)
+   if(reply?.relink)return s.status(409).send('Sign out and link Discord again to verify your account, then retry.')
+   if(reply?.pair||['unsupported','channel'].includes(reply?.error))
+    return s.status(409).send('Update JohnBoard Host to v1.9.0 or later and retry. Your local data is still here.')
+   if(reply?.deleted!==true)return s.status(503).send('The host did not confirm deletion. Your local data is still here. Check the connection and retry.')
+   confirmed=true
+  }
+  const rows=storage.transaction(db,()=>{
+   q('delete from jb_clips where room in (select room from jb_rooms where owner=?)').run(uid)
+   q('delete from jb_rooms where owner=?').run(uid)
+   q('delete from prefs where person=?').run(uid)
+   q('delete from sounds where owner=?').run(uid)
+   return q('delete from sessions where owner=? returning key,owner').all(uid)
+  })
+  peers.close(uid)
+  for(const [state,flow] of pending)if(flow.user?.id===uid)pending.delete(state)
+  clearSessions(rows)
+  resetCookies(r,s)
+  s.json({deleted:true,scope})
+ }catch{
+  s.status(500).send(confirmed?'Host data deleted. Choose This PC only to finish removing local data.':'Could not delete local data. Please retry.')
+ }finally{deleting.delete(uid)}
+}
 function remember(key){
  if(!desktop)return
  seenKey=key
@@ -194,8 +277,7 @@ app.get('/api/audio/:id',(r,s)=>{
  if(!a)return s.sendStatus(404)
  s.send(Buffer.from(a.pcm))
 })
-app.use(express.json())
-app.post('/api/add',express.raw({limit:1440000}),(r,s)=>{
+app.post('/api/add',(r,s)=>{
  if(!Buffer.isBuffer(r.body)||!r.body.length||r.body.length%2)return s.sendStatus(400)
  insert(r.board,{name:String(r.query.name||'Clip').slice(0,60),tags:String(r.query.tags||'').slice(0,200),icon:'music',color:Math.floor(Math.random()*6)},r.body,r.uid)
  s.sendStatus(201)

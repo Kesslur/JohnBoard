@@ -114,6 +114,7 @@
   const [type,...values]=event.data.split('|')
   if(type==='update')render(...values)
   if(type==='updateLinkError')toast('Couldn’t open the release page in your browser.')
+  if(type==='privacyLinkError')toast('Couldn’t open your browser. See PRIVACY.md on GitHub at Kesslur/JohnBoard.')
   if(type==='preferences')renderPreferences(...values)
   if(type==='window')windowState(values[0])
  })

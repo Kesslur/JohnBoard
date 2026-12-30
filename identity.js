@@ -20,5 +20,6 @@ async function verify(proof,key,uid,audience,resolver=keys){
   clock:payload.iat<=Date.now()/1000+15
  }
  for(const [step,valid] of Object.entries(checks))if(!valid)throw Object.assign(Error(),{step})
+ return payload.iat
 }
 module.exports={device,nonce,verify}

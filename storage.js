@@ -1,5 +1,17 @@
 const crypto=require('node:crypto'),Opus=require('opusscript'),fs=require('fs'),path=require('path')
 const hash=pcm=>crypto.createHash('sha256').update(pcm).digest('hex')
+function transaction(db,work){
+ db.exec('begin immediate')
+ try{
+  const result=work()
+  db.exec('commit')
+  return result
+ }catch(e){db.exec('rollback');throw e}
+}
+// With secure_delete enabled, also retire old WAL pages when readers allow.
+function checkpoint(db){
+ try{db.exec('pragma wal_checkpoint(truncate)')}catch{}
+}
 class DuplicateSound extends Error {
  constructor({id,name}){
   super('Already in this library as “'+name+'”.')
@@ -92,12 +104,13 @@ function library(db,service){
  }
  return {add,space}
 }
-module.exports={library,hash,encode,decode,waveform,DuplicateSound}
+module.exports={library,hash,encode,decode,waveform,DuplicateSound,transaction,checkpoint}
 
 // The host derives the guild from Discord's live voice state on every request.
 function serverLibrary(db){
  db.exec(`create table if not exists guild_clips(guild text,id text primary key,author text,name text,tags text,color integer,duration real,wave text,packets blob);
  create index if not exists by_guild on guild_clips(guild);
+ create index if not exists by_uploader on guild_clips(author);
  create index if not exists guild_audio_size on guild_clips(guild,length(packets))`)
  // The size index also covers pre-upgrade clips. Only hash matching sizes
  // on preflight. The final upload compares the actual bytes independently.
@@ -154,6 +167,14 @@ function serverLibrary(db){
   bump(g)
   return {saved:true}
  }
- return {read,run}
+ function removeUploads(uid,revoke){
+  const removed=transaction(db,()=>{
+   revoke()
+   return q('delete from guild_clips where author=? returning guild,id').all(uid)
+  })
+  for(const guild of new Set(removed.map(row=>row.guild)))bump(guild)
+  return new Set(removed.map(row=>row.id))
+ }
+ return {read,run,removeUploads}
 }
 module.exports.serverLibrary=serverLibrary

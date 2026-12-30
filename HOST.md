@@ -14,6 +14,14 @@ Keep the private ZIP and operator.key offline and backed up securely. Anyone wit
 
 If the host is online but PCs on the same trusted network cannot connect, open JohnBoardHost.exe on the host and click Allow LAN. This adds a Windows Firewall rule named JohnBoard Host LAN for inbound UDP from the local subnet to the installed worker only. Reapply if a worker update changes its executable path. Remove the rule in Windows Defender Firewall if you stop hosting or move to an untrusted network.
 
+## Privacy and account deletion
+
+Link the [JohnBoard privacy policy](https://github.com/Kesslur/JohnBoard/blob/main/PRIVACY.md) in the Discord application’s Developer Portal profile. Keep any independently operated host’s policy accurate for that installation.
+
+Host v1.9.0 clears expired device logins on startup and every minute. It also removes retired DM approval records. Update the host before the desktop so **Settings → Delete my data** can remove the signed-in user’s uploads across all servers and revoke their host logins. The host verifies the device without requiring the user to be in voice. A deletion stops affected playback and ends calls owned by that user.
+
+Keep any backups protected and short-lived. Deletion covers the live database. Avoid restoring deleted uploads or revoked sessions from older backups.
+
 ## Maintenance
 
 Reopen JohnBoardHost.exe to check status, replace the bot token or remove the service. Use Windows Services for manual stops and restarts. The service runs as NT SERVICE\JohnBoardHost. The restricted installation folder under Program Files stores the operator key and a machine-protected token. The state folder contains a timestamped status file and verified device sessions. Removing the service retains these files for reinstallation. Update the host first. Shared libraries require version 1.3 or newer and a fresh Discord sign-in. The host checks Discord signatures and remembers a verified device for up to 30 days.

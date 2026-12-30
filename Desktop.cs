@@ -268,7 +268,13 @@ partial class JohnBoard:Form {
    var core=web.CoreWebView2;
    EnableCaption(core);
    core.Settings.AreDefaultContextMenusEnabled=false;
-   core.NewWindowRequested+=(o,e)=>{e.Handled=true;if(e.Uri.StartsWith("https://discord.com/oauth2/authorize?"))Process.Start(e.Uri);};
+   core.NewWindowRequested+=(o,e)=>{
+    e.Handled=true;
+    if(e.Uri=="https://github.com/Kesslur/JohnBoard/blob/main/PRIVACY.md"){
+     try{updater.OpenPage(e.Uri);}
+     catch(Exception){SendDesktopMessage("privacyLinkError");}
+    }else if(e.Uri.StartsWith("https://discord.com/oauth2/authorize?"))Process.Start(e.Uri);
+   };
    core.NavigationStarting+=(o,e)=>{if(!e.Uri.StartsWith(url))e.Cancel=true;};
    core.WebMessageReceived+=async(o,e)=>{
     if(!e.Source.StartsWith(url))return;

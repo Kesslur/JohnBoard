@@ -138,7 +138,11 @@ function chooseVoice(info){
 let voicePoll
 function openVoice(){
  if(guest){
-  modal('Connect to Discord','<p>Sign in to choose a voice channel and open your server’s shared sounds.</p><button type=button class=primary id=signInVoice>Link Discord</button>')
+  modal('Connect to Discord','<p>Sign in to choose a voice channel and open your server’s shared sounds.</p><div class="signInActions"><button type=button class=primary id=signInVoice>Link Discord</button></div>')
+  const link=el('privacyPolicy').cloneNode(true)
+  link.removeAttribute('id')
+  $('.signInActions').append(link)
+  draw()
   el('signInVoice').onclick=()=>{dlg.close();return linkDiscord()}
   el('cancel').textContent='Personal library'
   return

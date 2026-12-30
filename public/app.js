@@ -103,6 +103,7 @@ async function reload(){
 
  el('account').title=guest?'Link Discord':d.name
  el('account').innerHTML=discord+'<b>'+esc(guest?(d.auth?'Link Discord':'Local guest'):d.name)+'</b>'
+ el('deleteData').disabled=false
  render()
  }finally{loading=false}
 }
@@ -325,6 +326,7 @@ function desktopPrompt(open){
  syncOverlay()
 }
 dlg.addEventListener('close',()=>{if(!dlg.open)desktopPrompt(false)})
+dlg.addEventListener('cancel',event=>{if(el('deletion')&&el('cancel').disabled)event.preventDefault()})
 function modal(name,html,label,fn,extra=''){
  showSettings(false)
  el('body').onclick=null
@@ -640,6 +642,64 @@ el('account').onclick=async()=>{
  if(guest)return linkDiscord()
  modal(data.name,'Your personal library stays on this device. Shared boards sync while JohnBoard is open. Use a board invite on each additional device.','Sign out',async()=>{await stop();sessionStorage.removeItem('serverBoard');await fetch('/logout',{method:'POST'});location.reload()})
 }
+el('deleteData').onclick=()=>{
+ if(importJob||el('account').disabled)return toast('Finish importing or linking Discord before deleting data.')
+ const owner=data.owner
+ const scope=guest?'':'<select id="deleteScope" aria-label="Where to delete data"><option value="all">This PC and all servers</option><option value="local">This PC only</option></select>'
+ modal('Delete my data?',`<div id="deletion">
+   <p class="profileName"><bdi>${esc(guest?'Local guest':data.name)}</bdi></p>${scope}
+   <ul>
+    <li id="hostDeletion">Remove your uploads from every server on this host and revoke all your JohnBoard host logins.</li>
+    <li>Erase your personal sounds, favorites, recent plays and shared board copies and keys on this PC.</li>
+   </ul>
+   <p id="deleteLimit"></p>
+   <label><input id="confirmDelete" type="checkbox" required>I understand this can’t be undone.</label>
+  </div>`,'Delete permanently',async()=>{
+  if(!check.checked||data.owner!==owner)return false
+  const choice=select?.value||'guest'
+  check.disabled=cancel.disabled=true
+  if(select)select.disabled=true
+  submit.textContent='Deleting…'
+  el('error').textContent=''
+  try{
+   const response=await fetch('/api/privacy/delete',{method:'POST',headers:{'X-Library':owner,'Content-Type':'application/json'},
+    body:JSON.stringify({confirm:'delete-my-data',scope:choice})})
+   if(response.status===401)throw Error('Your session expired. Reopen JohnBoard and sign in again.')
+   if(!response.ok)throw Error(await response.text())
+   const result=await response.json()
+   if(result.deleted!==true||result.scope!==choice)throw Error('Could not confirm deletion. Please retry.')
+  }catch(e){
+   el('error').textContent=e.message||'Could not confirm deletion. Please retry.'
+   submit.textContent='Delete permanently'
+   check.disabled=cancel.disabled=false
+   if(select)select.disabled=false
+   cancel.focus()
+   return false
+  }
+  try{localStorage.removeItem('johnboard-volume')}catch{}
+  for(const key of ['serverBoard','resumeVoice','showInvite'])sessionStorage.removeItem(key)
+  sessionStorage.setItem('personalOnce','1')
+  sessionStorage.setItem('deletedScope',choice)
+  location.reload()
+  return false
+ })
+ const select=el('deleteScope'),check=el('confirmDelete'),submit=el('submit'),cancel=el('cancel')
+ function describe(){
+  const host=select?.value==='all'
+  el('hostDeletion').hidden=!host
+  const limit=guest?'Only this guest library will be deleted.':host?'You’ll be signed out on this PC.':'Server uploads and host logins will stay in place.'
+  el('deleteLimit').textContent=limit+' Original files and copies on other devices will remain.'
+  check.checked=false
+  submit.disabled=true
+  el('error').textContent=''
+ }
+ el('error').setAttribute('role','alert')
+ cancel.textContent='Cancel'
+ cancel.focus()
+ if(select)select.onchange=describe
+ check.onchange=()=>{submit.disabled=!check.checked}
+ describe()
+}
 function switchBoard(id){
  sessionStorage.setItem('serverBoard',id);location.reload()
 }
@@ -659,6 +719,11 @@ el('peers').onclick=()=>{
    switchBoard(result.id)
   })
  }
+}
+const deletedScope=sessionStorage.getItem('deletedScope')
+if(deletedScope){
+ sessionStorage.removeItem('deletedScope')
+ toast(deletedScope==='all'?'Your JohnBoard data was deleted on this PC and the host.':'Your JohnBoard data was deleted on this PC.')
 }
 const loginResult=new URLSearchParams(location.search).get('login')
 if(loginResult){

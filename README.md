@@ -4,6 +4,12 @@ Extract the entire ZIP and launch JohnBoard.exe. Requires Microsoft Edge WebView
 
 ![JohnBoard with an example server and sample sounds](docs/johnboard.png)
 
+## Privacy
+
+Read the [privacy policy](https://github.com/Kesslur/JohnBoard/blob/main/PRIVACY.md) here, in Settings or before linking Discord. Both apps reject expired logins immediately and clear them on startup and every minute while running.
+
+With both apps on v1.9.0 or later, **Settings → Delete my data → This PC and all servers** removes your local account data, your uploads across the host and your host logins on all devices. **This PC only** works offline. Deletion is permanent. Your original files, other accounts and copies on other devices are separate. Signing out preserves your library.
+
 ## Bot host
 
 See [Windows host setup](HOST.md) for the separate automatic background service. [Get the Windows desktop app](https://github.com/Kesslur/JohnBoard-Desktop/releases/latest/download/JohnBoard-Windows.zip) to use an existing bot. Only the operator needs the [keyless host package](https://github.com/Kesslur/JohnBoard/releases/latest/download/JohnBoard-Host-Windows.zip).
@@ -93,10 +99,10 @@ For older host installations, see the [one-time setup for manual checks](HOST.md
 
 ### Publishing a release
 
-Start the GitHub release notes with short, user-facing bullets. A line containing only `---` separates the in-app summary from the full installation details on GitHub. Run `python test-update-ui.py` to check the review panel.
+Start the GitHub release notes with short, user-facing bullets. A line containing only `---` separates the in-app summary from the full installation details on GitHub. Run `python test-update-ui.py` to check the review panel and `python test-privacy.py` to check deletion in an isolated library.
 
 1. Increase the three-part version in package.json, package-lock.json and the assembly attributes in Updates.cs. Keep release-public.xml unchanged.
-2. Build both apps with build.ps1 and build-host.ps1. Run python test-window.py for the isolated Windows frame test, python test-layout.py for the library and artwork, node test-call.cjs for the voice connection lifecycle and node test-voice.cjs for the bot. Run python host-pack.py followed by python pack.py and sign-release.ps1 on the signing PC. The non-exportable signing key belongs to the Windows account that created it. Losing the key requires a manual upgrade to establish a new signing key.
+2. Build both apps with build.ps1 and build-host.ps1. Run python test-window.py for the isolated Windows frame test, python test-layout.py for the library and artwork, node test-call.cjs for the voice connection lifecycle and node test-voice.cjs for the bot. Run python host-pack.py --public-only followed by python pack.py and sign-release.ps1 on the signing PC. This keeps the private operator backup out of the release build. The non-exportable signing key belongs to the Windows account that created it. Losing the key requires a manual upgrade to establish a new signing key.
 3. Run test-updates.ps1. Create a draft GitHub release tagged vMAJOR.MINOR.PATCH with JohnBoard-Windows.zip, JohnBoard-Host-Windows.zip and both corresponding .zip.sig files. Verify all four assets and publish as the latest stable release. Repeat for Kesslur/JohnBoard-Desktop using only JohnBoard-Windows.zip and its signature. Never publish JohnBoard-Host-PRIVATE.zip.
 
 For a desktop-only update, skip the host build and packaging, use `./sign-release.ps1 -DesktopOnly` and publish just the desktop ZIP and signature on Kesslur/JohnBoard-Desktop. Keep the existing host release in place.

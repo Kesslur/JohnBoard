@@ -12,16 +12,41 @@ const {clientId,voiceKey}=require('./discord.json')
 const {encode,decode,hash,waveform,DuplicateSound}=require('./storage')
 const {client}=require('./wire')
 function install({app,db,q,get}){
- db.exec('create table if not exists voice_sessions(session text primary key,secret blob); delete from voice_sessions where session not in (select key from sessions)')
+ db.exec('drop table if exists jb_devices;create table if not exists voice_sessions(session text primary key,secret blob)')
+ const proofs=new Map()
  let connection,owner,expiry,opening
  function close(){
   clearTimeout(expiry)
   connection?.close();connection=null;owner=null;opening=null
  }
- function forget(key){q('delete from voice_sessions where session=?').run(key)}
- function save(key,uid,secret){
+ function discard(key){
+  proofs.delete(key)
+  if(owner===key)close()
+ }
+ function save(key,uid,secret,proof){
   q('insert into voice_sessions values(?,?)').run(key,secret)
+  // Only the device seed needs to survive a restart. The signed Discord
+  // proof is for initial registration and is never written to disk.
+  proofs.set(key,proof)
+  setTimeout(()=>proofs.delete(key),300000).unref()
   open(key).then(remote=>remote.request({op:'connect',uid})).catch(()=>{})
+ }
+ async function signOut(key,uid){
+  // Local sign-out must also work when the host is offline.
+  let timer
+  try{
+   await Promise.race([open(key).then(remote=>remote?.request({op:'logout',uid})),
+    new Promise(resolve=>{timer=setTimeout(resolve,2000)})])
+  }catch{}finally{clearTimeout(timer);discard(key)}
+ }
+ async function deleteData(key,uid){
+  const remote=await open(key)
+  if(!remote)return {relink:true}
+  if(proofs.has(key)){
+   const registration=await remote.request({op:'connect',uid})
+   if(!registration||registration.relink||registration.error)return registration
+  }
+  return remote.request({op:'deleteData',uid,confirm:'delete-my-data'})
  }
  function open(key){
   clearTimeout(expiry)
@@ -29,15 +54,23 @@ function install({app,db,q,get}){
    close()
    owner=key
    opening=(async()=>{
-    const saved=q('select secret from voice_sessions where session=?').get(key)
+    const saved=q('select secret from voice_sessions join sessions on session=key where session=? and expires>unixepoch()').get(key)
     if(!saved)return null
-    const {seed,proof}=JSON.parse(await protect(saved.secret,false))
+    const record=JSON.parse(await protect(saved.secret,false))
+    const seed=record.seed
+    // Upgrade a saved pre-1.9 credential without sending its old proof.
+    if(record.proof){
+     delete record.proof
+     const secret=await protect(JSON.stringify({seed}),true)
+     q('update voice_sessions set secret=? where session=?').run(secret,key)
+     require('./storage').checkpoint(db)
+    }
     if(owner!==key)throw Error()
     const peer=client(voiceKey,require('hyperdht').keyPair(Buffer.from(seed,'base64')))
-    let enrolled=false
     connection={...peer,async request(msg){
-     const reply=await peer.request(msg.op==='connect'&&!enrolled?{...msg,proof}:msg)
-     if(Array.isArray(reply?.channels))enrolled=true
+     const proof=msg.op==='connect'&&proofs.get(key)
+     const reply=await peer.request(proof?{...msg,proof}:msg)
+     if(proof&&(Array.isArray(reply?.channels)||reply?.relink))proofs.delete(key)
      return reply
     }}
     return connection
@@ -47,7 +80,6 @@ function install({app,db,q,get}){
   return opening
  }
  const router=require('express').Router()
- router.use(require('express').json({limit:'2kb'}))
  router.post(['/join','/connect','/play/:id','/pause','/resume','/stop','/leave','/volume'],async(r,s)=>{
   if(!r.uid||r.uid.startsWith('guest-'))return s.status(403).send('Link Discord first.')
   const op=r.path.split('/')[1]
@@ -112,7 +144,6 @@ function install({app,db,q,get}){
   if(!r.uid||r.uid.startsWith('guest-')||!/^\d{1,20}$/.test(r.query.room))return s.sendStatus(403)
   shared(r,s,err=>err?next(err):s.sendStatus(404))
  })
- shared.use(express.raw({limit:1440000}),express.json())
  shared.use(async(r,s,next)=>{
   const remote=await open(r.key)
   r.call=async(op,fields={})=>{
@@ -173,12 +204,18 @@ function install({app,db,q,get}){
  shared.post('/update/:id',async(r,s)=>{
   const {name,tags,fav,recent}=r.body
   if(name!=null||tags!=null)await r.call('edit',{id:r.params.id,name,tags})
+  if(!r.active())return s.sendStatus(401)
   if(fav!=null||recent)q('insert into prefs values(?,?,?,?) on conflict(person,clip) do update set fav=coalesce(excluded.fav,prefs.fav),recent=coalesce(excluded.recent,prefs.recent)').run(r.uid,r.params.id,fav==null?null:+!!fav,recent?Date.now():null)
+  if(fav===false)q('delete from prefs where person=? and clip=? and not coalesce(recent,0)').run(r.uid,r.params.id)
   s.sendStatus(200)
  })
- shared.delete('/remove/:id',async(r,s)=>{await r.call('remove',{id:r.params.id});s.sendStatus(200)})
+ shared.delete('/remove/:id',async(r,s)=>{
+  await r.call('remove',{id:r.params.id})
+  q('delete from prefs where clip=?').run(r.params.id)
+  s.sendStatus(200)
+ })
  shared.use((e,r,s,next)=>e instanceof DuplicateSound?next(e):s.status(e.unavailable?503:409).send(e.shared?e.message:'Server library unavailable.'))
- return {router,close,save,forget}
+ return {router,save,discard,deleteData,signOut}
 }
 module.exports={install,protect}
 

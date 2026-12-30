@@ -59,7 +59,7 @@ class Board{
    const pcm=decode(bytes)
    wave=waveform(pcm);duration=pcm.length/48000
   }
-  this.q('insert into jb_clips(room,id,rev,meta,bytes,digest,deleted,wave,duration) values(?,?,?,?,?,?,?,?,?) on conflict(room,id) do update set rev=excluded.rev,meta=excluded.meta,bytes=excluded.bytes,digest=excluded.digest,deleted=excluded.deleted,wave=excluded.wave,duration=excluded.duration')
+  this.q('insert into jb_clips(room,id,rev,meta,bytes,digest,deleted,wave,duration) values(?,?,?,?,?,?,?,?,?) on conflict(room,id) do update set rev=excluded.rev,meta=excluded.meta,bytes=excluded.bytes,digest=excluded.digest,deleted=excluded.deleted,wave=excluded.wave,duration=excluded.duration,fav=iif(excluded.deleted,0,fav),recent=iif(excluded.deleted,0,recent)')
     .run(this.row.room,d.id,d.rev,JSON.stringify({id:d.id,pub:d.pub,salt:d.salt,rev:d.rev,sig:d.sig,name:d.name,tags:d.tags,digest:d.digest,deleted:d.deleted}),bytes,d.digest,d.deleted,wave,duration)
   for(const link of this.links)if(link!==from)link.send({have:[rev(d)]})
  }
@@ -71,6 +71,8 @@ class Board{
   d.id=hash(this.id+d.pub+d.salt);d.rev++;d.deleted=deleted
   d.name=String(name||d.name||'Clip').trim().slice(0,60)||'Clip'
   d.tags=String(tags??d.tags??'').slice(0,200)
+  // Peers need the signed deletion to prevent an old copy coming back.
+  if(deleted){d.name='Deleted';d.tags='';d.digest='0'.repeat(64)}
   const bytes=packets||(pcm?encode(pcm):null)
   if(bytes){
    d.digest=hash(bytes)
@@ -173,7 +175,7 @@ function install({app,db,q,library,voice}){
   const version=q('select total_changes() as n').get().n
   s.json([r.uid,version,boards(r.uid)])
  })
- app.post('/api/rooms',express.json(),(r,s)=>{
+ app.post('/api/rooms',(r,s)=>{
   const name=String(r.body.name||'').trim().slice(0,48)
   const code=String(r.body.code||'').trim()||invite(name)
   let room
@@ -185,7 +187,7 @@ function install({app,db,q,library,voice}){
   }
   s.json({id:room.id})
  })
- app.post('/api/share/:id',express.json(),(r,s)=>{
+ app.post('/api/share/:id',(r,s)=>{
   const row=find(r.uid,r.body.board)
   const a=q('select a.name,a.tags,a.pcm,b.packets from sounds a left join audio b on a.digest=b.hash where owner=? and id=?').get(r.uid,r.params.id)
   if(!a||!row)return s.sendStatus(404)
@@ -203,7 +205,6 @@ function install({app,db,q,library,voice}){
   router(r,s,err=>err?next(err):s.sendStatus(404))
  })
  router.use('/voice',voice.router)
- router.use(express.json())
  router.get('/list',(r,s)=>{
   const items=q('select id,meta,duration,wave,fav,recent from jb_clips where room=? and deleted=0 order by rowid desc').all(r.room).map(({meta,...a})=>{
    const {name,tags,pub}=JSON.parse(meta)
@@ -216,7 +217,7 @@ function install({app,db,q,library,voice}){
   if(!a?.bytes)return s.sendStatus(404)
   s.send(decode(a.bytes))
  })
- router.post('/add',express.raw({limit:1440000}),(r,s)=>{
+ router.post('/add',(r,s)=>{
   if(!Buffer.isBuffer(r.body)||!r.body.length||r.body.length%2)return s.sendStatus(400)
   r.p.edit(null,r.query.name,r.query.tags,r.body)
   s.sendStatus(201)

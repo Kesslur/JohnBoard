@@ -6,7 +6,7 @@ const {playback}=require('./host')
 const {encode}=require('./storage')
 const owner='11111',friend='22222'
 
-function fixture(first=owner,realAudio=false){
+function fixture(first=owner,realAudio=false,db){
  const guild={id:'55',name:'Studio',voiceStates:{cache:new Map()}}
  const room={guild,guildId:guild.id,id:'90',name:'Lounge',type:D.ChannelType.GuildVoice,
   joinable:true,speakable:true,permissionsFor:()=>({has:()=>true})}
@@ -53,7 +53,7 @@ function fixture(first=owner,realAudio=false){
   }
   voice.entersState=(target,status,timeout)=>status===V.VoiceConnectionStatus.Ready?target:V.entersState(target,status,timeout)
  }
- const handle=playback(bot,voice)
+ const handle=playback(bot,voice,db)
  const audio=encode(Buffer.alloc(realAudio?48000:4800)).toString('base64')
  function move(id,channel=room,extra={}){
   const old=guild.voiceStates.cache.get(id)
@@ -73,6 +73,32 @@ module.exports=fixture
 if(require.main===module){
  const test=require('node:test')
  function clock(t){t.mock.timers.enable({apis:['Date','setTimeout'],now:Date.now()});return t.mock.timers}
+ test('Deletion stops an erased sound, preserves another caller and revokes only the requested logins',async t=>{
+  const time=clock(t)
+  const db=new (require('node:sqlite').DatabaseSync)(':memory:')
+  require('./host').authorization(db)
+  const {handle,play,players,state,room}=fixture(owner,false,db)
+  const login=db.prepare('insert into voice_logins values(?,?,unixepoch()+2592000)')
+  login.run('a',owner);login.run('b',friend);login.run('c',friend)
+  const revoke=(uid,device,op='deleteData')=>handle(uid,{op,uid,confirm:'delete-my-data'},{device})
+  assert((await revoke(friend,'c','logout')).signedOut)
+  assert((await revoke(friend,'c')).relink)
+  const library=require('./storage').serverLibrary(db)
+  const audio=encode(Buffer.alloc(4800)).toString('base64')
+  assert(library.run('55',friend,{op:'upload',audio}).saved)
+  const clip=library.run('55',owner,{op:'catalog'}).items[0].id
+  const {call}=await handle(owner,{op:'play',clip,channel:room.id},{device:'a'})
+  assert(players[0].resource)
+  assert((await revoke(friend,'b')).deleted)
+  assert(!players[0].resource)
+  assert.deepEqual(await state(),call)
+  time.tick(400)
+  assert((await play(owner,{device:'a'})).playback)
+  assert((await revoke(owner,'a')).deleted)
+  assert(handle.idle())
+  assert(!players[0].resource)
+  db.close()
+ })
  test('Pause preserves the same audio and only its player can resume it',async t=>{
   const time=clock(t)
   const {handle,play,players,calls,room,move,state}=fixture()

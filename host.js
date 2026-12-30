@@ -2,24 +2,50 @@ const DHT=require('hyperdht'),fs=require('fs')
 const D=require('discord.js'),V=require('@discordjs/voice')
 const {randomUUID}=require('node:crypto')
 const {Readable}=require('node:stream')
-const {decode}=require('./storage')
+const {decode,hash,transaction,checkpoint}=require('./storage')
 const config=require('./discord.json')
 const hostVersion=require('./package.json').version
 const {serve}=require('./wire')
 const identity=require('./identity')
+const loginLifetime=30*86400,proofLifetime=300
+function sweepLogins(db){
+ const count=transaction(db,()=>db.prepare('delete from voice_logins where expires<=unixepoch()').run().changes+
+  db.prepare('delete from revoked_devices where expires<=unixepoch()').run().changes)
+ if(count)checkpoint(db)
+}
+// A second desktop may still have a fresh proof. Keep only a fingerprint
+// of its random device key until the enrollment window has closed.
+function revokeLogins(db,uid,device=null){
+ const rows=db.prepare('delete from voice_logins where uid=? and (? is null or device=?) returning device,expires').all(uid,device,device)
+ const block=db.prepare('insert or replace into revoked_devices select ?,? where ?>unixepoch()')
+ for(const row of rows){
+  const until=row.expires-loginLifetime+proofLifetime+16
+  block.run(hash(row.device),until,until)
+ }
+}
 function authorization(db,resolver){
- db.exec('create table if not exists voice_logins(device text primary key,uid text,expires integer);delete from voice_logins where expires<=unixepoch()')
+ db.exec(`pragma secure_delete=on;pragma busy_timeout=2000;
+  drop table if exists devices;
+  create table if not exists voice_logins(device text primary key,uid text,expires integer);
+  create index if not exists voice_expiry on voice_logins(expires);
+  create table if not exists revoked_devices(fingerprint text primary key,expires integer)`)
+ sweepLogins(db)
+ checkpoint(db)
  const lookup=db.prepare('select uid from voice_logins where device=? and expires>unixepoch()')
- const save=db.prepare('insert or replace into voice_logins values(?,?,unixepoch()+2592000)')
+ const blocked=db.prepare('select 1 from revoked_devices where fingerprint=? and expires>unixepoch()')
+ const save=db.prepare('insert or replace into voice_logins values(?,?,unixepoch()+?)')
  return async(device,m)=>{
   const uid=m.uid
   if(typeof uid!=='string'||!/^[0-9]{15,20}$/.test(uid))return {relink:true}
   const existing=lookup.get(device)
   if(existing)return existing.uid===uid?{uid}:{relink:true}
   if(m.op!=='connect'||!m.proof)return {relink:true}
-  try{await identity.verify(m.proof,device,uid,config.clientId,resolver)}
+  try{
+   const issued=await identity.verify(m.proof,device,uid,config.clientId,resolver)
+   if(issued<=Date.now()/1000-proofLifetime||blocked.get(hash(device)))return {relink:true}
+  }
   catch(e){return e.code==='ERR_JWKS_TIMEOUT'||e instanceof TypeError?{error:'offline'}:{relink:true}}
-  save.run(device,uid)
+  save.run(device,uid,loginLifetime)
   return {uid}
  }
 }
@@ -89,7 +115,7 @@ function playback(bot,voice=V,db=new (require('node:sqlite').DatabaseSync)(':mem
  function stopClip(a){
   a.request=null
   a.player.stop(true)
-  a.resource=null
+  a.resource=a.clip=a.uid=a.session=null
  }
  function end(a){
   if(active.get(a.c.guildId)!==a)return
@@ -139,6 +165,25 @@ function playback(bot,voice=V,db=new (require('node:sqlite').DatabaseSync)(':mem
  bot.on('guildDelete',g=>{const a=active.get(g.id);if(a)end(a)})
  bot.on('guildAvailable',current)
  const handle=async(uid,m,session)=>{
+  // This operation covers every guild. It never uses a caller-supplied
+  // author, guild or channel and needs no live Discord voice membership.
+  if(m.op==='deleteData'||m.op==='logout'){
+   if(!session?.device||uid!==m.uid||!db.prepare('select 1 from voice_logins where uid=? and device=? and expires>unixepoch()').get(uid,session.device))return {relink:true}
+   if(m.op==='logout'){
+    transaction(db,()=>revokeLogins(db,uid,session.device))
+    checkpoint(db)
+    return {signedOut:true}
+   }
+   if(m.confirm!=='delete-my-data')return {error:'confirmation'}
+   const removed=library.removeUploads(uid,()=>revokeLogins(db,uid))
+   recent.delete(uid)
+   for(const a of active.values()){
+    if(a.owner===uid)end(a)
+    else if(a.uid===uid||removed.has(a.clip))stopClip(a)
+   }
+   checkpoint(db)
+   return {deleted:true}
+  }
   if(!bot.isReady())return {error:'offline'}
   if(m.op==='connect'){
    const {found,reason}=inspect(uid)
@@ -212,12 +257,15 @@ function playback(bot,voice=V,db=new (require('node:sqlite').DatabaseSync)(':mem
    conn.on(voice.VoiceConnectionStatus.Disconnected,fail)
    conn.on(voice.VoiceConnectionStatus.Destroyed,fail)
    // Release the finished clip without disconnecting the voice session.
-   player.on(voice.AudioPlayerStatus.Idle,()=>{a.resource=null})
+   player.on(voice.AudioPlayerStatus.Idle,()=>{
+    a.resource=null
+    if(a.request===a.playbackId)a.clip=a.uid=a.session=null
+   })
    player.on('error',error=>{if(error.resource===a.resource)player.stop(true)})
    conn.subscribe(player)
   }
   const request=a.request=randomUUID()
-  a.uid=uid;a.session=session
+  a.uid=uid;a.session=session;a.clip=m.clip
   try{
    await voice.entersState(a.conn,voice.VoiceConnectionStatus.Ready,12000)
    if(current(c.guild)!==a)return {error:'cancelled'}
@@ -261,17 +309,21 @@ async function main(){
  watchService(()=>handler?.idle())
  const pair=DHT.keyPair(fs.readFileSync(process.env.JB_OPERATOR_KEY||'operator.key'))
  if(pair.publicKey.toString('hex')!==config.voiceKey)throw Error()
+ const db=new (require('node:sqlite').DatabaseSync)(require('path').join(process.env.JB_HOST_DATA||require('path').join(process.env.LOCALAPPDATA,'JohnBoardHost'),'devices.db'))
+ const authenticate=authorization(db)
+ setInterval(()=>{
+  try{sweepLogins(db)}catch{console.error('Login cleanup will retry in one minute.')}
+ },60000).unref()
  const bot=new D.Client({intents:[D.GatewayIntentBits.Guilds,D.GatewayIntentBits.GuildVoiceStates]})
  bot.on('error',()=>console.error('Discord gateway connection interrupted.'))
  const ready=require('node:events').once(bot,D.Events.ClientReady,{signal:AbortSignal.timeout(30000)})
  const token=fs.readFileSync(0,'utf8').trim()
  await Promise.all([ready,bot.login(token)])
  if(bot.user.id!==config.clientId)throw Error()
- const db=new (require('node:sqlite').DatabaseSync)(require('path').join(process.env.JB_HOST_DATA||require('path').join(process.env.LOCALAPPDATA,'JohnBoardHost'),'devices.db'))
  handler=playback(bot,V,db)
- await serve(new DHT(),pair,authorization(db),handler)
+ await serve(new DHT(),pair,authenticate,handler)
  console.log('JohnBoard bot online')
 }
 if(require.main===module)main().catch(()=>{console.error('Unable to start. Check the JohnBoard bot token, matching host key, Discord access and network.');process.exit(1)})
-module.exports={authorization,playback,watchService}
+module.exports={authorization,playback,watchService,sweepLogins}
 

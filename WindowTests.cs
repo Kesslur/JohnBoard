@@ -100,6 +100,14 @@ partial class JohnBoard {
   var test=new TestUpdater();
   updater=test;
   var core=web.CoreWebView2;
+  await core.ExecuteScriptAsync("el('privacyPolicy').click()");
+  for(int i=0;i<50&&test.page==null;i++)await Task.Delay(20);
+  Check(test.page=="https://github.com/Kesslur/JohnBoard/blob/main/PRIVACY.md","Wrong privacy policy URL");
+  test.page=null;
+  await core.ExecuteScriptAsync("const fake=el('privacyPolicy').cloneNode(true);fake.href+='?other';fake.click()");
+  await Task.Delay(150);
+  Check(test.page==null,"Unexpected external link");
+  Console.WriteLine("Windows privacy link and exact URL check passed.");
   Check(schedule.Interval==30000,"Startup delay");
   SetUpdateCheck(true);
   HideToTray();
