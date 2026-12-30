@@ -211,7 +211,7 @@ h1{font-size:23px;line-height:1.35;font-weight:600;margin-top:1px}
 .filterLine+.filterLine{border-top:1px solid var(--rule)}
 #nav{display:flex;gap:3px;padding:4px;border-radius:10px;background:var(--inset)}
 #nav button{font-size:13px;gap:7px;color:var(--muted);min-height:32px;padding:5px 12px}
-#nav button[aria-pressed=true],#tagList button[aria-pressed=true],#filter.active,#body .active{background:var(--soft);color:var(--accent)}
+#filters button[aria-pressed=true],#filter.active,#body button[aria-pressed=true]{background:var(--soft);color:var(--accent)}
 #nav svg{width:16px;height:16px}
 em{font-size:12px;font-style:normal;opacity:.87;font-weight:500}
 #search{display:flex;align-items:center;gap:9px;padding:0 12px;min-width:0;flex:1;min-height:40px;
@@ -221,11 +221,14 @@ em{font-size:12px;font-style:normal;opacity:.87;font-weight:500}
 #query::placeholder{color:#989db6}
 kbd{border:1px solid #46485b;color:#bbc0d4;font:12px "Segoe UI";border-radius:5px;padding:0 6px}
 #filter{background:var(--subtle);color:var(--accent);flex:none}
+.untagged{flex:none;gap:7px;color:#c9cddf;font-size:13px}
+.untagged svg{width:16px;height:16px}
+.untagged em{font-variant-numeric:tabular-nums}
+#untagged{margin-left:-8px}
 #tagList{display:flex;align-items:center;overflow:auto;flex-wrap:wrap;max-height:66px;flex:1;min-width:0;gap:4px;scrollbar-width:thin;scrollbar-color:#41435a transparent}
 #tagList button{color:#c9cddf;gap:7px;flex:none;font-size:13px;min-height:31px;font-weight:500;padding:4px 9px;max-width:160px}
 #tagList i{background:var(--tag);width:7px;height:7px}
-#tagList span{color:var(--muted);font-size:13px}
-#sort{font-size:13px}
+#sort{font-size:13px;margin-left:auto}
 
 /* Sound rows */
 .sectionTitle{margin:12px 1px 6px;gap:8px}
@@ -399,7 +402,11 @@ dialog:has(#voiceWait) #cancel{top:23px}
  #leaveVoice{min-width:76px;margin:0;font-size:13px;padding:4px 8px;gap:6px}
  #filters{padding:0 10px}
  .filterLine{gap:8px;padding:9px 0}
+ #untagged{margin-left:0}
  .filterLine:first-child{flex-direction:column;align-items:stretch}
+ .filterLine:last-child{flex-wrap:wrap}
+ #tagList{flex-basis:100%;order:1}
+ #tagList:empty{display:none}
  #nav{justify-content:space-between}
  #nav button{flex:auto;padding:4px 7px;gap:5px}
  #search{min-height:35px}
@@ -440,10 +447,16 @@ dialog:has(#voiceWait) #cancel{top:23px}
  #level{padding:0 6px}
  #volumeValue{font-size:11px}
  #tagList{min-width:0}
- #filter,#sort,#nav button{font-size:12px}
- #filter,#sort{padding:4px 7px}
+ #filter,#untagged,#sort,#nav button{font-size:12px}
+ #filter,#untagged,#sort{padding:4px 7px}
  #nav em{display:none}
  .clip small{font-size:12px}
+}
+@media(max-width:389px){
+ .filterLine:last-child{gap:4px}
+ #filter,#untagged{padding-inline:4px}
+ #filter svg,#untagged svg{display:none}
+ #sort{flex-grow:1;border-right:0}
 }
 @media(max-width:370px){
  #updates .settingRow:first-child{flex-direction:column;align-items:stretch}

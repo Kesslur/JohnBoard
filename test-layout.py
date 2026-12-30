@@ -119,12 +119,12 @@ def check_layout(page, scrolled=False):
       if (!scrolled) {
         separate(['.libraries button:not([hidden])','.brand img','#settings','#minimize','#maximize','#closeWindow',
           ...(innerWidth>480?['.brand']:[]),...(innerWidth>560?['#version']:[])])
-        separate(['#search','#filter','#sort','#nav'])
+        separate(['#search','#filter','#untagged','#sort','#nav'])
         separate(['#listTitle','#count','#add'])
         separate(['#add svg','#dropTitle','#addLabel'])
         if (box('#filters').bottom>box('#add').top || box('#add').bottom>box('#grid').top)
           problems.push('File drop target outside the library header')
-        for (const id of ['add','dropTitle','dropHint','addLabel']) {
+        for (const id of ['add','dropTitle','dropHint','addLabel','untagged']) {
           const node=document.getElementById(id)
           if(node.scrollWidth>node.clientWidth)problems.push('Truncated '+id)
         }
@@ -139,6 +139,58 @@ def check_layout(page, scrolled=False):
       return problems
     }""", scrolled)
     assert not layout, (page.viewport_size, layout)
+
+
+def check_untagged(page):
+    original = items[:]
+    # Include blank legacy fields and a real tag with the same name as the filter.
+    samples = [('Rain', ''), ('Breeze', '  , , '), ('Rain two', None),
+               ('Drum', 'intro, reaction'), ('Named', 'untagged'), ('Voice', 'reaction')]
+    items[:] = [dict(original[i], name=name, tags=tags, fav=int(i in (1, 3)), recent=int(i in (2, 4)))
+                for i, (name, tags) in enumerate(samples)]
+    page.evaluate('reload()')
+    toggle = page.locator('#untagged')
+    names = page.locator('#grid .clip b')
+    expect(toggle.locator('em')).to_have_text('3')
+    expect(page.locator('#serverStats')).to_contain_text('3 tags')
+    page.locator('#tagList [title="Untagged"]').click()
+    expect(names).to_have_text(['Named'])
+    toggle.press('Space')
+    expect(names).to_have_text(['Rain', 'Breeze', 'Rain two'])
+    expect(page.locator('#tagList [aria-pressed=true]')).to_have_count(0)
+    page.select_option('#sort', index=1)
+    expect(names).to_have_text(['Breeze', 'Rain', 'Rain two'])
+    page.fill('#query', 'rain')
+    expect(toggle.locator('em')).to_have_text('2')
+    expect(names).to_have_text(['Rain', 'Rain two'])
+    for view, name in [(1, 'Breeze'), (2, 'Rain two')]:
+        page.click(f'[data-view="{view}"]')
+        expect(names).to_have_text([name])
+        expect(toggle.locator('em')).to_have_text('1')
+    page.click('[data-view="0"]')
+    expect(names).to_have_count(len(samples))
+    expect(toggle).to_have_attribute('aria-pressed', 'false')
+    page.click('#tagList [title="Reaction"]')
+    page.click('#tagList [title="Intro"]')
+    expect(names).to_have_text(['Drum'])
+    page.click('#filter')
+    page.click('#body .untagged em')
+    expect(page.locator('#body [data-index][aria-pressed=true]')).to_have_count(0)
+    page.click('#cancel')
+    expect(names).to_have_text(['Drum'])
+    page.click('#filter')
+    page.click('#body .untagged')
+    page.click('#submit')
+    expect(toggle).to_have_attribute('aria-pressed', 'true')
+    expect(names).to_have_count(3)
+    page.click('#filter')
+    page.click('#body [data-index]')
+    expect(page.locator('#body .untagged')).to_have_attribute('aria-pressed', 'false')
+    page.click('#clear')
+    page.click('#submit')
+    expect(names).to_have_count(len(samples))
+    items[:] = original
+    page.evaluate('reload()')
 
 
 def check_filters(page):
@@ -298,6 +350,7 @@ try:
             check_layout(page, scrolled=True)
         page.set_viewport_size(dict(width=1100, height=720))
         page.evaluate('scrollTo(0,0)')
+        check_untagged(page)
         check_filters(page)
         page.locator('#volume').focus()
         page.keyboard.press('ArrowLeft')

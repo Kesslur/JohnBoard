@@ -52,7 +52,14 @@ async function api(path,obj,method='POST',signal){
  if(!r.ok)throw Object.assign(Error(await r.text()),{unavailable:r.status===503,status:r.status})
  return r
 }
-const split=t=>[...new Set(t.split(',').map(a=>a.trim().toLowerCase()).filter(Boolean))]
+const split=t=>[...new Set((t??'').split(',').map(a=>a.trim().toLowerCase()).filter(Boolean))]
+// Empty entries are never real tags. The filter also leaves the upload field blank.
+const UNTAGGED=''
+function toggleTag(list,tag){
+ if(list.includes(tag))return list.filter(t=>t!==tag)
+ if(tag===UNTAGGED||list.includes(UNTAGGED))return [tag]
+ return [...list,tag]
+}
 const title=t=>t[0].toUpperCase()+t.slice(1)
 const views=['All sounds','Favorites','Recently played']
 async function reload(){
@@ -91,25 +98,40 @@ async function reload(){
  }finally{loading=false}
 }
 function render(){
- const items=data.items,counts=new Map()
- items.forEach(a=>split(a.tags).forEach(t=>counts.set(t,(counts.get(t)||0)+1)))
- tags=[...counts.keys()].sort()
- selected=selected.filter(t=>counts.has(t))
+ const items=data.items,labels=items.map(a=>split(a.tags))
+ const available=new Set(labels.flat())
+ tags=[...available].sort()
+ selected=selected.filter(t=>t===UNTAGGED||available.has(t))
+ const untagged=selected.includes(UNTAGGED)
  const totals=[items.length,items.filter(a=>a.fav).length,items.filter(a=>a.recent).length]
  el('nav').innerHTML=views.map((v,i)=>'<button data-view="'+i+'" aria-pressed="'+(i===view)+'">'+
   icon(['layout-grid','star','history'][i])+'<b>'+v+'</b><em>'+totals[i]+'</em></button>').join('')
  el('usage').innerHTML='<span>'+items.length+' / 1,000</span>Sound slots<progress aria-label="Sound slots" max=1000 value='+items.length+'></progress>'
  el('serverStats').textContent=items.length+' sound'+(items.length===1?'':'s')+'  ·  '+tags.length+' tag'+(tags.length===1?'':'s')
- el('filter').innerHTML=icon('list-filter')+'Tags'+(selected.length?' ('+selected.length+')':'')
- el('filter').classList.toggle('active',!!selected.length)
- el('tagList').innerHTML=tags.map((t,i)=>'<button data-tag="'+i+'" aria-pressed="'+selected.includes(t)+'" title="'+esc(title(t))+'"><i style="--tag:'+colors[i%6]+'"></i><b>'+esc(title(t))+'</b></button>').join('')||'<span>No tags yet</span>'
+ const chosen=untagged?0:selected.length
+ el('filter').innerHTML=icon('list-filter')+'Tags'+(chosen?' ('+chosen+')':'')
+ el('filter').classList.toggle('active',!!chosen)
+ el('untagged').setAttribute('aria-pressed',String(untagged))
+ el('tagList').innerHTML=tags.map((t,i)=>'<button data-tag="'+i+'" aria-pressed="'+selected.includes(t)+'" title="'+esc(title(t))+'"><i style="--tag:'+colors[i%6]+'"></i><b>'+esc(title(t))+'</b></button>').join('')
  el('listTitle').textContent=view?views[view]:'Sounds'
  const words=query.value.toLowerCase().trim().split(/\s+/)
- shown=items.filter(a=>(!view||(view===1?a.fav:a.recent))&&selected.every(t=>split(a.tags).includes(t))&&words.every(w=>(a.name+' '+a.tags).toLowerCase().includes(w)))
+ let untaggedCount=0
+ shown=items.filter((a,i)=>{
+  if((view===1&&!a.fav)||(view===2&&!a.recent))return false
+  const text=(a.name+' '+(a.tags??'')).toLowerCase()
+  if(!words.every(w=>text.includes(w)))return false
+  const hasNoTags=labels[i].length===0
+  if(hasNoTags)untaggedCount++
+  return untagged ? hasNoTags : selected.every(t=>labels[i].includes(t))
+ })
+ $('#untagged em').textContent=untaggedCount
  const order=sort.selectedIndex|| (view===2?3:0)
  if(order)shown.sort((a,b)=>order===1?a.name.localeCompare(b.name):order===2?a.duration-b.duration:b.recent-a.recent)
  el('count').textContent=shown.length
- limit=0;grid.innerHTML=shown.length?'':'<section id=empty><h2>No sounds here yet</h2>'+(destination&&!items.length?'Add the first sound for everyone on '+esc(destination.server)+'.':'Try another search or add a sound.')+'</section>'
+ limit=0
+ if(shown.length)grid.innerHTML=''
+ else if(untagged&&items.length)grid.innerHTML='<section id=empty><h2>No untagged sounds'+(view||query.value.trim()?' match':'')+'</h2>Select Untagged again to show tagged sounds.</section>'
+ else grid.innerHTML='<section id=empty><h2>No sounds here yet</h2>'+(destination&&!items.length?'Add the first sound for everyone on '+esc(destination.server)+'.':'Try another search or add a sound.')+'</section>'
  more();status()
 }
 function more(){
@@ -274,11 +296,13 @@ onkeydown=e=>{
 }
 document.onclick=async e=>{
  const b=e.target.closest('button'),a=e.target.closest('article')
- if(b?.hasAttribute('data-view')){view=+b.dataset.view;selected=[];query.value='';sort.selectedIndex=0}
- else if(b?.hasAttribute('data-tag')){
-  const tag=tags[b.dataset.tag]
-  selected=selected.includes(tag)?selected.filter(t=>t!==tag):[...selected,tag]
+ if(b?.hasAttribute('data-view')){
+  view=+b.dataset.view
+  if(!view||!selected.includes(UNTAGGED))selected=[]
+  query.value='';sort.selectedIndex=0
  }
+ else if(b?.id==='untagged')selected=toggleTag(selected,UNTAGGED)
+ else if(b?.hasAttribute('data-tag'))selected=toggleTag(selected,tags[b.dataset.tag])
  else if(a){
  const clip=data.items.find(x=>x.id===a.id.slice(1))
  if(b?.hasAttribute('data-fav')){await api('update/'+clip.id,{fav:!clip.fav});clip.fav=+!clip.fav;return render()}
@@ -312,11 +336,25 @@ function modal(name,html,label,fn,extra=''){
  }
 }
 el('filter').onclick=()=>{
- modal('Filter by tags',(tags.length?'<p>Match every selected tag.</p>':'<p>Add tags when uploading or editing a sound.</p>')+tags.map((t,i)=>'<button type=button class="'+(selected.includes(t)?'active':'')+'" data-index='+i+'>'+esc(title(t))+'</button>').join(''),'Apply',()=>{selected=[...document.querySelectorAll('#body .active')].map(b=>tags[b.dataset.index]);render()},'<button type=button id=clear>Clear</button>')
- el('body').onclick=e=>{if(e.target.hasAttribute('data-index'))e.target.classList.toggle('active')}
- el('clear').onclick=()=>document.querySelectorAll('#body .active').forEach(b=>b.classList.remove('active'))
+ const names=tags
+ let draft=selected
+ const choices=names.map((t,i)=>'<button type=button data-index='+i+'>'+esc(title(t))+'</button>').join('')
+ modal('Filter by tags','<button type=button class=untagged title="Show sounds without tags">'+el('untagged').innerHTML+'</button>'+
+  (names.length?'<p>Or match every selected tag.</p>':'<p>Add tags when uploading or editing a sound.</p>')+choices,
+  'Apply',()=>{selected=draft;scrollTo(0,0);render()},'<button type=button id=clear>Clear</button>')
+ const tagOf=b=>b.classList.contains('untagged')?UNTAGGED:names[b.dataset.index]
+ function update(next){
+  draft=next
+  for(const b of document.querySelectorAll('#body button'))b.setAttribute('aria-pressed',String(draft.includes(tagOf(b))))
+ }
+ update(draft)
+ el('body').onclick=e=>{
+  const b=e.target.closest('button')
+  if(b)update(toggleTag(draft,tagOf(b)))
+ }
+ el('clear').onclick=()=>update([])
 }
-const fields=(name,tags)=>'<label>Sound name<input id=name maxlength=60 value="'+esc(name)+'" placeholder="Use filename"></label><label>Tags, separated by commas<input maxlength=200 id=tags value="'+esc(tags)+'" placeholder="Gaming, Reactions"></label>'
+const fields=(name,tags)=>'<label>Sound name<input id=name maxlength=60 value="'+esc(name)+'" placeholder="Use filename"></label><label>Tags, separated by commas<input maxlength=200 id=tags value="'+esc(tags??'')+'" placeholder="Gaming, Reactions"></label>'
 function edit(a){
  if(data.offline||waitingForHost())return toast('Editing requires a connection.')
  if(!a.editable)return toast('Only the uploader can edit this clip.')

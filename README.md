@@ -43,6 +43,8 @@ Use **Pause** and **Resume** at the top right of the player for private previews
 
 The middle panel groups **All sounds**, **Favorites**, **Recently played**, search, tags and sorting. Press **/** to search by name or tag. Click a tag to add or remove it from the filter. **Tags** opens the complete list. Select **All sounds** to clear filters and return to the default order.
 
+Select **Untagged** beside **Tags** to see only sounds without tags. The count reflects your current view and search. This clears any selected tags. Click **Untagged** again to turn it off. You can also find this filter in **Tags → Untagged → Apply**.
+
 Rows show the sound name, duration, tags and waveform. Play sends the clip to the selected voice channel. Headphones let you preview it privately. Star a favorite or choose **Edit** to change your uploads. Open the gear to manage your Discord account, see sound slots and check for updates.
 
 With desktop and host v1.5.0 or newer, the library checks for updated icon and banner hashes during its regular refresh. The desktop loads images from [Discord’s CDN](https://docs.discord.com/developers/reference#image-formatting), tries PNG if WebP fails and uses a waveform when there is no banner. **Settings → Server artwork** shows the host version when available and offers a manual refresh. If the host sends neither artwork nor a version, use **Check for updates** on the bot PC. Keep the server open in JohnBoard. No new sign-in or bot invite is needed.

@@ -125,6 +125,14 @@ try:
         expect(page.locator('article')).to_have_count(4)
         assert page.evaluate("data.items.filter(a=>!a.tags).map(a=>a.name).sort()") == [
             'Bell.take 2', 'Bounce & tap', 'Original']
+        page.click('#untagged')
+        expect(page.locator('#untagged em')).to_have_text('3')
+        expect(page.locator('article')).to_have_count(3)
+        page.click('#add')
+        expect(page.locator('#tags')).to_have_value('')
+        page.click('#cancel')
+        page.click('#untagged')
+        expect(page.locator('article')).to_have_count(4)
         drop(page, [clip('Another name.wav', 2), broken, clip('New sound.wav', 3)])
         expect(page.locator('.importCounts')).to_have_text('1 added · 1 duplicate skipped · 1 failed')
         expect(page.locator('.duplicate')).to_contain_text('Bell.take 2')

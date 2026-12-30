@@ -121,6 +121,20 @@ with sync_playwright() as pw:
   assert refreshed['version']==page.evaluate('async()=> (await api("changes?version="+revision)).text()')
   page.evaluate("async()=>{await api('add?name=Shared',new Int16Array(48000));await reload()}")
   page.wait_for_selector('article:has-text("Shared")')
+  page.click('#untagged')
+  assert page.locator('#untagged em').inner_text()=='1'
+  page.click('.more')
+  page.fill('#tags','music')
+  page.click('#submit')
+  page.wait_for_selector('#empty:has-text("No untagged sounds")')
+  assert page.locator('#untagged em').inner_text()=='0'
+  assert page.locator('#untagged').get_attribute('aria-pressed')=='true'
+  page.click('#untagged')
+  page.click('.more')
+  assert page.input_value('#tags')=='music'
+  page.fill('#tags','')
+  page.click('#submit')
+  page.wait_for_selector('#untagged em:has-text("1")')
   page.click('[data-fav]')
   page.wait_for_selector('[data-fav][aria-pressed="true"]')
   page.evaluate('reload()')
